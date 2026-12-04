@@ -16,6 +16,7 @@ export type SectionId =
   | "controlCenter"
   | "hotCorners"
   | "monitor"
+  | "desktops"
   | "shortcuts"
   | "system"
   | "about";
@@ -30,6 +31,7 @@ const TILES: Record<SectionId, [string, string]> = {
   controlCenter: ["#a1a1a6", "#636366"],
   hotCorners: ["#5ac8fa", "#0a84ff"],
   monitor: ["#4cd964", "#1f9e3a"],
+  desktops: ["#7d7aff", "#5856d6"],
   shortcuts: ["#a1a1a6", "#6e6e73"],
   system: ["#a1a1a6", "#6e6e73"],
   about: ["#4aa3ff", "#0a6cf0"],
@@ -103,6 +105,14 @@ const GLYPHS: Record<SectionId, ReactNode> = {
   // A line rising and falling, as Activity Monitor draws its graphs.
   monitor: (
     <path d="M4 15l3.5-4 3 3 4-6 5.5 7" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  ),
+  // Three screens side by side, as Mission Control shows its Spaces.
+  desktops: (
+    <>
+      <rect x="3.5" y="8" width="5" height="8" rx="1" fill="#fff" opacity="0.55" />
+      <rect x="9.5" y="6.5" width="5" height="11" rx="1" fill="#fff" />
+      <rect x="15.5" y="8" width="5" height="8" rx="1" fill="#fff" opacity="0.55" />
+    </>
   ),
   // A key with the command sign.
   shortcuts: (

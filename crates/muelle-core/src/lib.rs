@@ -5,6 +5,7 @@ pub mod bounce;
 pub mod calc;
 pub mod calendar;
 pub mod corners;
+pub mod desktops;
 pub mod frame;
 pub mod genie;
 pub mod hotkey;

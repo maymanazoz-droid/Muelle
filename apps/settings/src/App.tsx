@@ -48,6 +48,7 @@ import { WeatherSettings } from "./WeatherSettings";
 import {
   AboutPage,
   ControlCenterPage,
+  DesktopsPage,
   HotCornersPage,
   LaunchpadPage,
   MacosStyleRow,
@@ -773,6 +774,8 @@ export function App() {
             <ControlCenterPage config={config} texts={t} onChange={update} />
           ) : section === "hotCorners" ? (
             <HotCornersPage config={config} texts={t} onChange={update} />
+          ) : section === "desktops" ? (
+            <DesktopsPage config={config} texts={t} onChange={update} />
           ) : section === "monitor" ? (
             <MonitorPage config={config} texts={t} onChange={update} />
           ) : section === "shortcuts" ? (
@@ -887,6 +890,7 @@ const SECTIONS: readonly SectionId[] = [
   "controlCenter",
   "hotCorners",
   "monitor",
+  "desktops",
   "shortcuts",
   "system",
   "about",
@@ -935,6 +939,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.hotCornersPage;
     case "monitor":
       return t.monitorPage;
+    case "desktops":
+      return t.desktopsPage;
     case "shortcuts":
       return t.shortcutsPage;
     case "about":

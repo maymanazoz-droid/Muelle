@@ -49,6 +49,10 @@ impl MenuBar {
         if let Some(watch) = &mut self.search_watch {
             watch.arm();
         }
+        if let Some(watch) = &mut self.desktops_watch {
+            watch.arm();
+        }
+        self.status.desktops = desktop_status();
         // Only reread registry-backed indicators. This event must not trigger
         // network/audio queries, provider scans or accessory discovery.
         self.status.buttons = status::taskbar_buttons();
@@ -156,6 +160,7 @@ impl MenuBar {
             buttons: status::taskbar_buttons(),
             privacy: status::privacy(),
             battery_percentage: status::battery_percentage_enabled(),
+            desktops: desktop_status(),
         };
     }
 
@@ -339,6 +344,9 @@ impl MenuBar {
             }
             Some(Action::SystemMonitor) => {
                 let _ = launcher::open("taskmgr.exe");
+            }
+            Some(Action::Desktops) => {
+                self.pending_surface = Some(Surface::Desktops(point(anchor)));
             }
             Some(Action::HiddenIcons) => launcher::toggle_hidden_icons(anchor),
             Some(Action::InputLanguage) => {} // Opened outside the app borrow.
@@ -800,4 +808,14 @@ pub(super) fn track_gap_left(gone_for: Duration) -> Option<Duration> {
 
 fn point((x, y): (i32, i32)) -> POINT {
     POINT { x, y }
+}
+
+/// The current virtual desktop and the count, from the registry.
+fn desktop_status() -> (u8, u8) {
+    muelle_shell::desktops::read().map_or((0, 0), |desktops| {
+        (
+            u8::try_from(desktops.current).unwrap_or(u8::MAX),
+            u8::try_from(desktops.count()).unwrap_or(u8::MAX),
+        )
+    })
 }

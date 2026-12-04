@@ -197,6 +197,8 @@ pub(crate) enum Action {
     Bluetooth,
     /// The system monitor: Task Manager, which lists what uses each.
     SystemMonitor,
+    /// The virtual desktops' dots: the list of desktops.
+    Desktops,
     /// The logo: the system menu.
     Logo,
     /// The front app's menu at this index (0 is the app's own menu, under
@@ -226,6 +228,8 @@ pub struct MenuBarWidgets {
     pub calendar: bool,
     /// A search icon that opens Spotlight.
     pub spotlight: bool,
+    /// Dots for the virtual desktops, when there are two or more.
+    pub desktops: bool,
 }
 
 impl Default for MenuBarWidgets {
@@ -242,6 +246,7 @@ impl Default for MenuBarWidgets {
             own_panels: true,
             calendar: true,
             spotlight: true,
+            desktops: true,
         }
     }
 }
@@ -255,6 +260,8 @@ struct Status {
     buttons: TaskbarButtons,
     privacy: Privacy,
     battery_percentage: bool,
+    /// The current virtual desktop and how many there are.
+    desktops: (u8, u8),
 }
 
 /// What the bar was last drawn for.
@@ -669,6 +676,7 @@ pub struct MenuBar {
     settings_watch: Option<RegistryWatch>,
     /// Search uses its own Windows preference key.
     search_watch: Option<RegistryWatch>,
+    desktops_watch: Option<RegistryWatch>,
     /// Airplane mode on or off, which may not change any connection.
     airplane_watch: Option<RegistryWatch>,
     /// Energy saver on or off arrives as `WM_POWERBROADCAST`; glass follows.

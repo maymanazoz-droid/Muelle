@@ -169,6 +169,7 @@ impl MenuBar {
                 buttons: TaskbarButtons::default(),
                 privacy: Privacy::default(),
                 battery_percentage: false,
+                desktops: (0, 0),
             },
             widgets,
             clock_target: None,
@@ -231,6 +232,9 @@ impl MenuBar {
                 .flatten(),
             search_watch: primary
                 .then(|| status::watch_search_settings(hwnd.0 as isize, REGISTRY_CHANGED))
+                .flatten(),
+            desktops_watch: primary
+                .then(|| muelle_shell::desktops::watch(hwnd.0 as isize, REGISTRY_CHANGED))
                 .flatten(),
             airplane_watch: primary
                 .then(|| status::watch_airplane_mode(hwnd.0 as isize, STATUS_CHANGED))
@@ -707,6 +711,7 @@ impl Drop for MenuBar {
         self.cancel_progress();
         self.airplane_watch = None;
         self.search_watch = None;
+        self.desktops_watch = None;
         self.settings_watch = None;
         self.privacy_watch = None;
         self.bluetooth = None;

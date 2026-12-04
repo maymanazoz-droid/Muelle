@@ -373,6 +373,7 @@ impl App {
             own_panels: self.config.control_center,
             calendar: self.config.clock_calendar,
             spotlight: self.config.spotlight,
+            desktops: self.config.menu_bar_desktops,
         };
         if !self.config.menu_bar {
             self.menubar = None;

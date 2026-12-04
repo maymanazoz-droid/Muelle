@@ -17,6 +17,7 @@ mod app_menus;
 mod appearance;
 mod assets;
 mod bluetooth;
+mod desktops_panel;
 mod drop;
 mod edge_watch;
 mod flight;

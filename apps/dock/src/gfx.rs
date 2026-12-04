@@ -1610,6 +1610,50 @@ impl Gfx {
     }
 
     /// Two switches, one on and one off: the control center glyph.
+    /// One dot per virtual desktop, the current one filled, the others
+    /// outlined, for the menu bar.
+    pub fn desktops_brush(
+        &self,
+        count: usize,
+        current: usize,
+        scale: f32,
+        ink: Ink,
+    ) -> Result<LabelBrush> {
+        let count = count.clamp(1, 9);
+        let dot = (6.0 * scale).round().max(4.0);
+        let gap = (4.0 * scale).round().max(2.0);
+        let width = count as f32 * dot + (count - 1) as f32 * gap;
+        let height = (16.0 * scale).round();
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            let stroke = (1.1 * scale).max(1.0);
+            // SAFETY: The brush lives for the drawing calls.
+            unsafe {
+                let ink = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                for index in 0..count {
+                    let ellipse = D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: index as f32 * (dot + gap) + dot / 2.0,
+                            Y: height / 2.0,
+                        },
+                        radiusX: dot / 2.0 - stroke / 2.0,
+                        radiusY: dot / 2.0 - stroke / 2.0,
+                    };
+                    if index == current {
+                        dc.FillEllipse(&ellipse, &ink);
+                    } else {
+                        dc.DrawEllipse(&ellipse, &ink, stroke, None);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width,
+            height,
+        })
+    }
+
     pub fn control_center_brush(&self, scale: f32, ink: Ink) -> Result<LabelBrush> {
         let (width, height) = ((19.0 * scale).round(), (16.0 * scale).round());
         let brush = self.draw(width as u32, height as u32, |dc| {

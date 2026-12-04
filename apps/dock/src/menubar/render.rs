@@ -363,6 +363,13 @@ impl MenuBar {
         if windows_buttons && status.buttons.widgets {
             items.push((symbol(&[(glyph::WIDGETS, 1.0)])?, Action::Widgets));
         }
+        let (desktop, desktops) = status.desktops;
+        if look.widgets.desktops && desktops >= 2 {
+            items.push((
+                gfx.desktops_brush(desktops.into(), desktop.into(), scale, ink)?,
+                Action::Desktops,
+            ));
+        }
         let mut speaker = None;
         for (index, (item, action)) in items.iter().enumerate() {
             let zone_right = right;

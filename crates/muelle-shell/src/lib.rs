@@ -7,6 +7,7 @@ pub mod brightness;
 pub mod browser_profiles;
 pub mod clipboard;
 mod command_line;
+pub mod desktops;
 pub mod dock_link;
 pub mod end_task;
 pub mod files;

@@ -9,6 +9,7 @@ use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
 
 use crate::{
     appearance,
+    desktops_panel::DesktopsPanel,
     launchpad::Launchpad,
     monitor_panel::MonitorPanel,
     panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
@@ -44,6 +45,8 @@ pub enum Surface {
     Calendar(POINT),
     /// The system monitor's graphs and busiest programs.
     Monitor(POINT),
+    /// The virtual desktops.
+    Desktops(POINT),
     /// The app switcher, held open by Alt; `true` starts going back.
     Switcher(bool),
 }
@@ -124,13 +127,15 @@ fn open(
         Surface::Network(_) => Box::new(NetworkPanel::new()),
         Surface::Calendar(_) => Box::new(CalendarPanel::new()),
         Surface::Monitor(_) => Box::new(MonitorPanel::new()),
+        Surface::Desktops(_) => Box::new(DesktopsPanel::new()),
     };
     let anchor = match surface {
         Surface::ControlCenter(point)
         | Surface::Battery(point)
         | Surface::Network(point)
         | Surface::Calendar(point)
-        | Surface::Monitor(point) => point,
+        | Surface::Monitor(point)
+        | Surface::Desktops(point) => point,
         Surface::Launchpad | Surface::Spotlight | Surface::Switcher(_) => cursor(),
     };
     sheet::run(gfx, owner, panel.as_mut(), Placement::Below(anchor), look)

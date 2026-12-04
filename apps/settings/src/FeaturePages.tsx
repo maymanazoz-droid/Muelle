@@ -16,6 +16,7 @@ export const MACOS_DEFAULTS = {
   launchpad: true,
   iconPlates: true,
   appSwitcher: false,
+  menuBarDesktops: true,
   menuBarLogoMenu: true,
   menuBarAppMenus: true,
   menuBarWindowsButtons: false,
@@ -156,6 +157,14 @@ export function SpotlightPage(props: PageProps) {
       <SubRow label={t.spotlightShortcut} open={flag(config, "spotlight")}>
         <SpotlightShortcut {...props} />
       </SubRow>
+    </Card>
+  );
+}
+
+export function DesktopsPage({ config, texts: t, onChange }: PageProps) {
+  return (
+    <Card>
+      <FlagRow config={config} onChange={onChange} field="menuBarDesktops" label={t.menuBarDesktops} hint={t.menuBarDesktopsHint} />
     </Card>
   );
 }
