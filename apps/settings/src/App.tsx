@@ -45,6 +45,7 @@ import { type SectionId, SectionIcon } from "./icons";
 import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { WeatherSettings } from "./WeatherSettings";
+import { MacosSettings } from "./MacosSettings";
 import { type Texts, LANGUAGE_OPTIONS, resolveLanguage, textsFor } from "./i18n";
 
 type UpdateState =
@@ -752,6 +753,8 @@ export function App() {
                 </SubRow>
               </Card>
             </>
+          ) : section === "macos" ? (
+            <MacosSettings config={config} texts={t} onChange={update} />
           ) : (
             <>
               <Card>
@@ -850,7 +853,7 @@ function updateHint(t: Texts, state: UpdateState, version: string): string {
   }
 }
 
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "system"];
+const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "macos", "system"];
 
 const THEMES: readonly Appearance[] = ["auto", "light", "dark", "frosted", "clear", "liquidGlass"];
 
@@ -885,6 +888,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.windows;
     case "menubar":
       return t.menuBar;
+    case "macos":
+      return t.macos;
     case "system":
       return t.system;
   }

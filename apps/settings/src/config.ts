@@ -34,6 +34,26 @@ export type Appearance =
   | "frosted"
   | "clear"
   | "liquidGlass";
+export type HotCornerAction =
+  | "none"
+  | "missionControl"
+  | "showDesktop"
+  | "launchpad"
+  | "controlCenter"
+  | "notifications"
+  | "lockScreen"
+  | "displaySleep"
+  | "screenSaver";
+export interface HotCorners {
+  enabled: boolean;
+  topLeft: HotCornerAction;
+  topRight: HotCornerAction;
+  bottomLeft: HotCornerAction;
+  bottomRight: HotCornerAction;
+  /** How long the pointer rests in a corner before it acts. */
+  delayMs: number;
+}
+
 export interface WeatherLocation {
   latitudeE2: number;
   longitudeE2: number;
@@ -105,7 +125,24 @@ export interface Config {
   menuBarAppearance: Appearance | null;
   /** The folder shown at the right of the dock, whose contents open as a menu. */
   shortcutsFolder: string | null;
+  /** macOS proportions for everything Muelle draws; off is the previous look. */
+  macosStyle?: boolean;
+  /** The first dock button opens Launchpad instead of Start. */
+  launchpad?: boolean;
+  menuBarLogoMenu?: boolean;
+  menuBarAppMenus?: boolean;
+  /** Task View, Widgets and the hidden-icons arrow in the menu bar. */
+  menuBarWindowsButtons?: boolean;
+  /** Muelle's own panels instead of the Windows flyouts. */
+  controlCenter?: boolean;
+  clockCalendar?: boolean;
+  hotCorners?: HotCorners;
+  spotlight?: boolean;
+  spotlightHotkey?: string;
 }
+
+export const HOT_CORNER_DELAY = { min: 0, max: 1000 } as const;
+export const SPOTLIGHT_HOTKEYS = ["Alt+Space", "Ctrl+Space", "Ctrl+Alt+Space", "Win+Shift+Space"] as const;
 
 export const ICON_SIZE = { min: 24, max: 96 } as const;
 export const DOCK_EDGE_GAP = { min: 0, max: 32 } as const;
