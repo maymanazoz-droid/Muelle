@@ -225,6 +225,7 @@ impl App {
             && config.mascot_always_visible
             && !(self.config.mascot && self.config.mascot_always_visible);
         self.config = config;
+        crate::shortcuts::sync(super::lifecycle::main_window(), &self.config);
         if greet {
             self.greet_companion();
         }

@@ -818,7 +818,6 @@ impl Default for BatteryPanel {
 /* --------------------------------------------------------------- Wi-Fi */
 
 pub struct NetworkPanel {
-    anchor: POINT,
     on: Option<bool>,
     networks: Vec<wifi::Network>,
     hits: Vec<(Hit, NetworkAction)>,
@@ -836,10 +835,9 @@ const NETWORK_ROWS: usize = 9;
 
 impl NetworkPanel {
     #[must_use]
-    pub fn new(anchor: POINT) -> Self {
+    pub fn new() -> Self {
         wifi::scan();
         Self {
-            anchor,
             on: radios::is_on(RadioKind::WiFi),
             networks: wifi::networks(),
             hits: Vec::new(),
@@ -999,9 +997,8 @@ impl Sheet for NetworkPanel {
                     }
                     self.networks = wifi::networks();
                 }
-                // The panel's height changes with the list.
-                crate::surfaces::chain(Surface::Network(self.anchor));
-                Reply::Close
+                // The panel's height follows the list.
+                Reply::Redraw
             }
             NetworkAction::Join(None) => Reply::Nothing,
             NetworkAction::Join(Some(profile)) if !profile.is_empty() => {
@@ -1018,6 +1015,12 @@ impl Sheet for NetworkPanel {
                 Reply::Close
             }
         }
+    }
+}
+
+impl Default for NetworkPanel {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

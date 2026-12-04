@@ -4,6 +4,7 @@ pub mod appbar;
 pub mod apps;
 pub mod autostart;
 pub mod brightness;
+pub mod clipboard;
 pub mod browser_profiles;
 mod command_line;
 pub mod dock_link;

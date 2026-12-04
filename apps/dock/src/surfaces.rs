@@ -12,6 +12,7 @@ use crate::{
     launchpad::Launchpad,
     panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
     sheet::{self, Placement, Sheet},
+    spotlight::Spotlight,
 };
 
 /// A surface to open as soon as the current one has closed: a Control
@@ -88,14 +89,17 @@ fn open(
                 look,
             );
         }
-        // Not drawn yet: Windows' own search stands in.
         Surface::Spotlight => {
-            muelle_shell::launcher::open_search();
-            return Ok(());
+            let mut spotlight = Spotlight::new();
+            let placement = Placement::Centered {
+                anchor: cursor(),
+                top: 0.22,
+            };
+            return sheet::run(gfx, owner, &mut spotlight, placement, look);
         }
         Surface::ControlCenter(anchor) => Box::new(ControlCenter::new(anchor)),
         Surface::Battery(_) => Box::new(BatteryPanel::new()),
-        Surface::Network(anchor) => Box::new(NetworkPanel::new(anchor)),
+        Surface::Network(_) => Box::new(NetworkPanel::new()),
         Surface::Calendar(_) => Box::new(CalendarPanel::new()),
     };
     let anchor = match surface {

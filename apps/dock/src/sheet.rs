@@ -37,11 +37,11 @@ use windows::{
                 CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
                 GetForegroundWindow, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MSG,
                 PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOWNA, SWP_NOACTIVATE,
-                SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-                TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE, WM_CAPTURECHANGED,
-                WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-                WM_NULL, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW,
-                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                SWP_NOMOVE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos,
+                ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE,
+                WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+                WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSKEYDOWN, WM_TIMER,
+                WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -335,6 +335,36 @@ impl<'a> Host<'a> {
         self.sheet.build(&self.cx, &layers)
     }
 
+    /// Follows a sheet whose size changed with its content (Spotlight's
+    /// results, the Wi-Fi list turned on): the window keeps its top left.
+    fn refit(&mut self) -> Result<()> {
+        if self.full_screen {
+            return Ok(());
+        }
+        let (width, height) = self.sheet.size(&self.cx);
+        if (width - self.width).abs() < 0.5 && (height - self.height).abs() < 0.5 {
+            return Ok(());
+        }
+        self.width = width;
+        self.height = height;
+        let size = Vector2::new(width, height);
+        self.root.SetSize(size)?;
+        self.content.SetSize(size)?;
+        // SAFETY: Our own live window.
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                width.ceil() as i32,
+                height.ceil() as i32,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )?;
+        }
+        Ok(())
+    }
+
     /// Fades in and grows from 0.96 around `center`, eased out.
     fn appear(&self, center: Vector2) -> Result<()> {
         if !muelle_shell::system::animations_enabled() {
@@ -389,7 +419,7 @@ impl<'a> Host<'a> {
                 }
                 Some(Reply::Close) => break,
                 Some(Reply::Redraw) => {
-                    if let Err(error) = self.build() {
+                    if let Err(error) = self.refit().and_then(|()| self.build()) {
                         eprintln!("muelle: panel: {error:#}");
                         break;
                     }

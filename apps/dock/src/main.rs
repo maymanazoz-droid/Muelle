@@ -38,6 +38,8 @@ mod recovery;
 mod scene;
 mod sheet;
 mod shell_work;
+mod shortcuts;
+mod spotlight;
 mod strings;
 mod surfaces;
 mod thumbnails;
