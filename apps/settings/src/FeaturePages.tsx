@@ -5,7 +5,9 @@ import {
   HOT_CORNER_DELAY,
   SPOTLIGHT_HOTKEYS,
 } from "./config";
-import { Card, Row, Select, Slider, SubRow, Toggle } from "./controls";
+import { useState } from "react";
+import { dockPerformance, type DockPerformance, type MonitorItems, type MonitorStyle } from "./config";
+import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "./controls";
 import type { Texts } from "./i18n";
 
 /** The values muelle-config uses when a field is missing from config.json. */
@@ -42,8 +44,7 @@ const CORNER_ACTIONS: readonly HotCornerAction[] = [
   "screenSaver",
 ];
 
-const CORNERS = ["topLeft", "topRight", "bottomLeft", "bottomRight"] as const;
-type CornerKey = (typeof CORNERS)[number];
+type CornerKey = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 
 export function cornerActionLabel(t: Texts, action: HotCornerAction): string {
   switch (action) {
@@ -81,65 +82,105 @@ function cornerLabel(t: Texts, corner: CornerKey): string {
   }
 }
 
-/** Launchpad, Spotlight, hot corners and the macOS menu bar: every switch
- * is a field of config.json, applied by the dock as soon as it is saved. */
-export function MacosSettings({ config, texts: t, onChange }: {
+interface PageProps {
   config: Config;
   texts: Texts;
   onChange: (patch: Partial<Config>) => void;
+}
+
+type Flag = Exclude<keyof typeof MACOS_DEFAULTS, "spotlightHotkey">;
+const flag = (config: Config, key: Flag): boolean => config[key] ?? MACOS_DEFAULTS[key];
+
+/** A switch for one of the boolean macOS fields. */
+function FlagRow({ config, onChange, field, label, hint }: Omit<PageProps, "texts"> & {
+  field: Flag; label: string; hint: string;
 }) {
-  type Flag = Exclude<keyof typeof MACOS_DEFAULTS, "spotlightHotkey">;
-  const flag = (key: Flag): boolean => config[key] ?? MACOS_DEFAULTS[key];
-  const corners: HotCorners = { ...DEFAULT_HOT_CORNERS, ...config.hotCorners };
-  const setCorners = (patch: Partial<HotCorners>) => onChange({ hotCorners: { ...corners, ...patch } });
+  return (
+    <Row label={label} hint={hint}>
+      <Toggle label={label} checked={flag(config, field)} onChange={(checked) => onChange({ [field]: checked })} />
+    </Row>
+  );
+}
+
+/** macOS proportions, on the Appearance page. */
+export function MacosStyleRow({ config, texts: t, onChange }: PageProps) {
+  return <FlagRow config={config} onChange={onChange} field="macosStyle" label={t.macosStyle} hint={t.macosStyleHint} />;
+}
+
+/** The macOS menu bar's own switches, on the Menu bar page. */
+export function MenuBarMacosRows({ config, texts: t, onChange }: PageProps) {
+  return (
+    <>
+      <FlagRow config={config} onChange={onChange} field="menuBarLogoMenu" label={t.logoMenu} hint={t.logoMenuHint} />
+      <FlagRow config={config} onChange={onChange} field="menuBarAppMenus" label={t.appMenus} hint={t.appMenusHint} />
+      <FlagRow config={config} onChange={onChange} field="menuBarWindowsButtons" label={t.windowsButtons} hint={t.windowsButtonsHint} />
+    </>
+  );
+}
+
+export function LaunchpadPage({ config, texts: t, onChange }: PageProps) {
+  return (
+    <Card>
+      <FlagRow config={config} onChange={onChange} field="launchpad" label={t.launchpad} hint={t.launchpadHint} />
+    </Card>
+  );
+}
+
+function SpotlightShortcut({ config, texts: t, onChange }: PageProps) {
   const hotkey = config.spotlightHotkey || MACOS_DEFAULTS.spotlightHotkey;
   const hotkeys: readonly string[] = SPOTLIGHT_HOTKEYS.includes(hotkey as (typeof SPOTLIGHT_HOTKEYS)[number])
     ? SPOTLIGHT_HOTKEYS
     : [hotkey, ...SPOTLIGHT_HOTKEYS];
-  const toggle = (key: Flag, label: string, hint: string) => (
-    <Row label={label} hint={hint}>
-      <Toggle label={label} checked={flag(key)} onChange={(checked) => onChange({ [key]: checked })} />
-    </Row>
+  return (
+    <Select<string>
+      label={t.spotlightShortcut}
+      value={hotkey}
+      options={hotkeys.map((option) => ({ value: option, label: option }))}
+      onChange={(spotlightHotkey) => onChange({ spotlightHotkey })}
+    />
   );
+}
 
+export function SpotlightPage(props: PageProps) {
+  const { config, texts: t, onChange } = props;
+  return (
+    <Card>
+      <FlagRow config={config} onChange={onChange} field="spotlight" label={t.spotlight} hint={t.spotlightHint} />
+      <SubRow label={t.spotlightShortcut} open={flag(config, "spotlight")}>
+        <SpotlightShortcut {...props} />
+      </SubRow>
+    </Card>
+  );
+}
+
+export function ControlCenterPage({ config, texts: t, onChange }: PageProps) {
+  return (
+    <Card>
+      <FlagRow config={config} onChange={onChange} field="controlCenter" label={t.controlCenter} hint={t.controlCenterHint} />
+      <FlagRow config={config} onChange={onChange} field="clockCalendar" label={t.clockCalendar} hint={t.clockCalendarHint} />
+    </Card>
+  );
+}
+
+/** A display with a menu at each corner, as macOS draws its Hot Corners sheet. */
+export function HotCornersPage({ config, texts: t, onChange }: PageProps) {
+  const corners: HotCorners = { ...DEFAULT_HOT_CORNERS, ...config.hotCorners };
+  const setCorners = (patch: Partial<HotCorners>) => onChange({ hotCorners: { ...corners, ...patch } });
+  const picker = (corner: CornerKey) => (
+    <Select<HotCornerAction>
+      label={cornerLabel(t, corner)}
+      value={corners[corner]}
+      disabled={!corners.enabled}
+      options={CORNER_ACTIONS.map((action) => ({ value: action, label: cornerActionLabel(t, action) }))}
+      onChange={(action) => setCorners({ [corner]: action })}
+    />
+  );
   return (
     <>
-      <Card title={t.macosLook}>
-        {toggle("macosStyle", t.macosStyle, t.macosStyleHint)}
-        {toggle("launchpad", t.launchpad, t.launchpadHint)}
-      </Card>
-      <Card title={t.macosMenuBar}>
-        {toggle("menuBarLogoMenu", t.logoMenu, t.logoMenuHint)}
-        {toggle("menuBarAppMenus", t.appMenus, t.appMenusHint)}
-        {toggle("controlCenter", t.controlCenter, t.controlCenterHint)}
-        {toggle("clockCalendar", t.clockCalendar, t.clockCalendarHint)}
-        {toggle("menuBarWindowsButtons", t.windowsButtons, t.windowsButtonsHint)}
-      </Card>
-      <Card title={t.spotlight}>
-        {toggle("spotlight", t.spotlight, t.spotlightHint)}
-        <SubRow label={t.spotlightShortcut} open={flag("spotlight")}>
-          <Select<string>
-            label={t.spotlightShortcut}
-            value={hotkey}
-            options={hotkeys.map((option) => ({ value: option, label: option }))}
-            onChange={(spotlightHotkey) => onChange({ spotlightHotkey })}
-          />
-        </SubRow>
-      </Card>
-      <Card title={t.hotCorners}>
+      <Card>
         <Row label={t.hotCorners} hint={t.hotCornersHint}>
           <Toggle label={t.hotCorners} checked={corners.enabled} onChange={(enabled) => setCorners({ enabled })} />
         </Row>
-        {CORNERS.map((corner) => (
-          <SubRow key={corner} label={cornerLabel(t, corner)} open={corners.enabled}>
-            <Select<HotCornerAction>
-              label={cornerLabel(t, corner)}
-              value={corners[corner]}
-              options={CORNER_ACTIONS.map((action) => ({ value: action, label: cornerActionLabel(t, action) }))}
-              onChange={(action) => setCorners({ [corner]: action })}
-            />
-          </SubRow>
-        ))}
         <SubRow label={t.cornerDelay} open={corners.enabled}>
           <Slider
             label={t.cornerDelay}
@@ -151,6 +192,129 @@ export function MacosSettings({ config, texts: t, onChange }: {
           />
         </SubRow>
       </Card>
+      <Card>
+        <div className="corners" data-enabled={corners.enabled}>
+          <div className="corner corner-top-left">{picker("topLeft")}</div>
+          <div className="corner corner-top-right">{picker("topRight")}</div>
+          <svg className="corners-screen" viewBox="0 0 160 100" aria-hidden="true">
+            <rect x="1" y="1" width="158" height="98" rx="6" className="corners-glass" />
+            <rect x="1" y="1" width="158" height="9" rx="4" className="corners-bar" />
+            <rect x="52" y="86" width="56" height="9" rx="3.5" className="corners-bar" />
+            {[[4, 4], [156, 4], [4, 96], [156, 96]].map(([x, y]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="3" className="corners-dot" />
+            ))}
+          </svg>
+          <div className="corner corner-bottom-left">{picker("bottomLeft")}</div>
+          <div className="corner corner-bottom-right">{picker("bottomRight")}</div>
+        </div>
+      </Card>
     </>
+  );
+}
+
+export const DEFAULT_MONITOR_ITEMS: MonitorItems = { cpu: true, memory: true, gpu: false, disk: false, network: true };
+const MONITOR_KEYS = ["cpu", "memory", "gpu", "disk", "network"] as const;
+
+export function MonitorPage({ config, texts: t, onChange }: PageProps) {
+  const items: MonitorItems = { ...DEFAULT_MONITOR_ITEMS, ...config.menuBarMonitorItems };
+  const on = config.menuBarSystemMonitor ?? false;
+  const label = (key: (typeof MONITOR_KEYS)[number]) => {
+    switch (key) {
+      case "cpu": return t.monitorCpu;
+      case "memory": return t.monitorMemory;
+      case "gpu": return t.monitorGpu;
+      case "disk": return t.monitorDisk;
+      case "network": return t.monitorNetwork;
+    }
+  };
+  return (
+    <Card>
+      <Row label={t.menuBarSystemMonitor} hint={t.menuBarSystemMonitorHint}>
+        <Toggle label={t.menuBarSystemMonitor} checked={on} onChange={(menuBarSystemMonitor) => onChange({ menuBarSystemMonitor })} />
+      </Row>
+      <SubRow label={t.monitorStyle} open={on}>
+        <Segmented<MonitorStyle>
+          label={t.monitorStyle}
+          value={config.menuBarMonitorStyle ?? "text"}
+          options={[
+            { value: "text", label: t.monitorStyleText },
+            { value: "graph", label: t.monitorStyleGraph },
+          ]}
+          onChange={(menuBarMonitorStyle) => onChange({ menuBarMonitorStyle })}
+        />
+      </SubRow>
+      {MONITOR_KEYS.map((key) => (
+        <SubRow key={key} label={label(key)} open={on}>
+          <Toggle
+            label={label(key)}
+            checked={items[key]}
+            onChange={(checked) => onChange({ menuBarMonitorItems: { ...items, [key]: checked } })}
+          />
+        </SubRow>
+      ))}
+    </Card>
+  );
+}
+
+/** Every shortcut Muelle answers, and the one that can change. */
+export function ShortcutsPage(props: PageProps) {
+  const { texts: t } = props;
+  const fixed: readonly [string, string][] = [
+    [t.shortcutLaunchpadSearch, t.shortcutTypeToSearch],
+    [t.shortcutLaunchpadPages, "← →  PgUp PgDn"],
+    [t.shortcutSpotlightMove, "↑ ↓  Tab"],
+    [t.shortcutSpotlightOpen, "Enter"],
+    [t.shortcutCalendarMonths, "← →"],
+    [t.shortcutClose, "Esc"],
+  ];
+  return (
+    <>
+      <Card>
+        <Row label={t.spotlight} hint={t.spotlightHint}>
+          <SpotlightShortcut {...props} />
+        </Row>
+      </Card>
+      <Card>
+        {fixed.map(([label, keys]) => (
+          <Row key={label} label={label}>
+            <kbd className="shortcut-keys">{keys}</kbd>
+          </Row>
+        ))}
+      </Card>
+    </>
+  );
+}
+
+const megabytes = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+/** The dock's memory and processor use, measured on request. */
+export function AboutPage({ texts: t, version }: { texts: Texts; version: string }) {
+  const [measured, setMeasured] = useState<DockPerformance | null>(null);
+  const [measuring, setMeasuring] = useState(false);
+  const measure = () => {
+    setMeasuring(true);
+    dockPerformance()
+      .then(setMeasured)
+      .catch(() => setMeasured(null))
+      .finally(() => setMeasuring(false));
+  };
+  return (
+    <Card>
+      <Row label="Muelle" hint={version ? `v${version}` : undefined}>
+        <span />
+      </Row>
+      <Row
+        label={t.performance}
+        hint={measured
+          ? measured.running
+            ? `${t.performanceMemory} ${megabytes(measured.memoryBytes)} · ${t.performanceCpu} ${measured.cpuPercent.toFixed(1)}%`
+            : t.performanceNotRunning
+          : t.performanceHint}
+      >
+        <button type="button" className="push" disabled={measuring} onClick={measure}>
+          {measuring ? t.performanceMeasuring : t.performanceMeasure}
+        </button>
+      </Row>
+    </Card>
   );
 }

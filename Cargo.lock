@@ -2331,6 +2331,7 @@ version = "0.1.30"
 dependencies = [
  "base64 0.23.1",
  "muelle-config",
+ "muelle-core",
  "muelle-shell",
  "png",
  "reqwest",
@@ -2350,6 +2351,7 @@ dependencies = [
 name = "muelle-shell"
 version = "0.1.30"
 dependencies = [
+ "muelle-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

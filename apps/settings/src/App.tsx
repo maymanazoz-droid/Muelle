@@ -45,7 +45,17 @@ import { type SectionId, SectionIcon } from "./icons";
 import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { WeatherSettings } from "./WeatherSettings";
-import { MacosSettings } from "./MacosSettings";
+import {
+  AboutPage,
+  ControlCenterPage,
+  HotCornersPage,
+  LaunchpadPage,
+  MacosStyleRow,
+  MenuBarMacosRows,
+  MonitorPage,
+  ShortcutsPage,
+  SpotlightPage,
+} from "./FeaturePages";
 import { type Texts, LANGUAGE_OPTIONS, resolveLanguage, textsFor } from "./i18n";
 
 type UpdateState =
@@ -459,6 +469,7 @@ export function App() {
                     onChange={(menuBarAppearance) => update({ menuBarAppearance })}
                   />
                 </SubRow>
+                <MacosStyleRow config={config} texts={t} onChange={update} />
               </Card>
               <WallpaperGallery texts={t} onApplied={(image) => {
                 wallpaperRevision.current += 1;
@@ -751,10 +762,23 @@ export function App() {
                     </button>
                   </div>
                 </SubRow>
+                <MenuBarMacosRows config={config} texts={t} onChange={update} />
               </Card>
             </>
-          ) : section === "macos" ? (
-            <MacosSettings config={config} texts={t} onChange={update} />
+          ) : section === "launchpad" ? (
+            <LaunchpadPage config={config} texts={t} onChange={update} />
+          ) : section === "spotlight" ? (
+            <SpotlightPage config={config} texts={t} onChange={update} />
+          ) : section === "controlCenter" ? (
+            <ControlCenterPage config={config} texts={t} onChange={update} />
+          ) : section === "hotCorners" ? (
+            <HotCornersPage config={config} texts={t} onChange={update} />
+          ) : section === "monitor" ? (
+            <MonitorPage config={config} texts={t} onChange={update} />
+          ) : section === "shortcuts" ? (
+            <ShortcutsPage config={config} texts={t} onChange={update} />
+          ) : section === "about" ? (
+            <AboutPage texts={t} version={version} />
           ) : (
             <>
               <Card>
@@ -853,7 +877,20 @@ function updateHint(t: Texts, state: UpdateState, version: string): string {
   }
 }
 
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "macos", "system"];
+const SECTIONS: readonly SectionId[] = [
+  "appearance",
+  "dock",
+  "windows",
+  "menubar",
+  "launchpad",
+  "spotlight",
+  "controlCenter",
+  "hotCorners",
+  "monitor",
+  "shortcuts",
+  "system",
+  "about",
+];
 
 const THEMES: readonly Appearance[] = ["auto", "light", "dark", "frosted", "clear", "liquidGlass"];
 
@@ -888,8 +925,20 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.windows;
     case "menubar":
       return t.menuBar;
-    case "macos":
-      return t.macos;
+    case "launchpad":
+      return t.launchpadPage;
+    case "spotlight":
+      return t.spotlightPage;
+    case "controlCenter":
+      return t.controlCenterPage;
+    case "hotCorners":
+      return t.hotCornersPage;
+    case "monitor":
+      return t.monitorPage;
+    case "shortcuts":
+      return t.shortcutsPage;
+    case "about":
+      return t.aboutPage;
     case "system":
       return t.system;
   }

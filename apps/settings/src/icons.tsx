@@ -6,15 +6,33 @@
 
 import type { ReactNode } from "react";
 
-export type SectionId = "appearance" | "dock" | "windows" | "menubar" | "macos" | "system";
+export type SectionId =
+  | "appearance"
+  | "dock"
+  | "windows"
+  | "menubar"
+  | "launchpad"
+  | "spotlight"
+  | "controlCenter"
+  | "hotCorners"
+  | "monitor"
+  | "shortcuts"
+  | "system"
+  | "about";
 
 const TILES: Record<SectionId, [string, string]> = {
   appearance: ["#5c5c62", "#1c1c1e"],
   dock: ["#4aa3ff", "#0a6cf0"],
   windows: ["#b57bff", "#7d3ff0"],
   menubar: ["#ff9f45", "#f0640a"],
-  macos: ["#ff6f9c", "#e0336b"],
+  launchpad: ["#ff6f9c", "#e0336b"],
+  spotlight: ["#8e8e93", "#48484a"],
+  controlCenter: ["#a1a1a6", "#636366"],
+  hotCorners: ["#5ac8fa", "#0a84ff"],
+  monitor: ["#4cd964", "#1f9e3a"],
+  shortcuts: ["#a1a1a6", "#6e6e73"],
   system: ["#a1a1a6", "#6e6e73"],
+  about: ["#4aa3ff", "#0a6cf0"],
 };
 
 const GLYPHS: Record<SectionId, ReactNode> = {
@@ -51,11 +69,54 @@ const GLYPHS: Record<SectionId, ReactNode> = {
     </>
   ),
   // A grid of apps, as Launchpad shows them.
-  macos: (
+  launchpad: (
     <>
       {[6, 10.6, 15.2].flatMap((y) =>
         [6, 10.6, 15.2].map((x) => <rect key={`${x}-${y}`} x={x} y={y} width="2.8" height="2.8" rx="0.8" fill="#fff" />),
       )}
+    </>
+  ),
+  // A magnifying glass.
+  spotlight: (
+    <>
+      <circle cx="10.5" cy="10.5" r="4.6" fill="none" stroke="#fff" strokeWidth="1.8" />
+      <path d="M14 14l4.5 4.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+    </>
+  ),
+  // Two switches, as macOS draws Control Center.
+  controlCenter: (
+    <>
+      <rect x="4.5" y="6" width="15" height="5" rx="2.5" fill="#fff" opacity="0.55" />
+      <circle cx="17" cy="8.5" r="2" fill="#fff" />
+      <rect x="4.5" y="13" width="15" height="5" rx="2.5" fill="#fff" opacity="0.55" />
+      <circle cx="7" cy="15.5" r="2" fill="#fff" />
+    </>
+  ),
+  // A screen with its corners marked.
+  hotCorners: (
+    <>
+      <rect x="4.5" y="6" width="15" height="12" rx="1.8" fill="none" stroke="#fff" strokeWidth="1.5" />
+      <circle cx="5" cy="6.5" r="1.8" fill="#fff" />
+      <circle cx="19" cy="17.5" r="1.8" fill="#fff" />
+    </>
+  ),
+  // A line rising and falling, as Activity Monitor draws its graphs.
+  monitor: (
+    <path d="M4 15l3.5-4 3 3 4-6 5.5 7" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  ),
+  // A key with the command sign.
+  shortcuts: (
+    <>
+      <rect x="5" y="5" width="14" height="14" rx="3" fill="none" stroke="#fff" strokeWidth="1.5" />
+      <path d="M10 10.5h4v3h-4zM10 10.5a1.5 1.5 0 1 1-1.5-1.5H10zM14 10.5V9a1.5 1.5 0 1 1 1.5 1.5zM14 13.5h1.5A1.5 1.5 0 1 1 14 15zM10 13.5V15a1.5 1.5 0 1 1-1.5-1.5z" fill="none" stroke="#fff" strokeWidth="1.1" />
+    </>
+  ),
+  // An "i" in a circle.
+  about: (
+    <>
+      <circle cx="12" cy="12" r="7" fill="none" stroke="#fff" strokeWidth="1.6" />
+      <circle cx="12" cy="8.6" r="1.1" fill="#fff" />
+      <rect x="11.1" y="10.6" width="1.8" height="5.4" rx="0.9" fill="#fff" />
     </>
   ),
   // A gear.

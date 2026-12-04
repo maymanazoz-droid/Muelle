@@ -54,6 +54,15 @@ export interface HotCorners {
   delayMs: number;
 }
 
+export interface MonitorItems {
+  cpu: boolean;
+  memory: boolean;
+  gpu: boolean;
+  disk: boolean;
+  network: boolean;
+}
+export type MonitorStyle = "text" | "graph";
+
 export interface WeatherLocation {
   latitudeE2: number;
   longitudeE2: number;
@@ -108,6 +117,9 @@ export interface Config {
   weatherLocationMode?: WeatherLocationMode;
   weatherCity?: WeatherCity | null;
   menuBarSystemMonitor?: boolean;
+  /** Which readings the system monitor shows; the GPU and disks are read only while shown. */
+  menuBarMonitorItems?: MonitorItems;
+  menuBarMonitorStyle?: MonitorStyle;
   /** The menu bar on every display, not only the primary one. */
   menuBarAllDisplays?: boolean;
   showIndicators: boolean;
@@ -206,6 +218,13 @@ export const openReleaseNotes = (url: string) =>
   invoke<void>("open_release_notes", { url });
 /** Fixed project URL, opened only when the user asks. */
 export const openRepository = () => invoke<void>("open_repository");
+export interface DockPerformance {
+  running: boolean;
+  memoryBytes: number;
+  cpuPercent: number;
+}
+/** Measures the dock for a second. */
+export const dockPerformance = () => invoke<DockPerformance>("dock_performance");
 export const locateWeather = (language: string) =>
   invoke<LocatedWeather>("locate_weather", { language });
 export const searchWeatherCities = (query: string, language: string) =>

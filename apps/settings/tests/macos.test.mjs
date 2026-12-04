@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const page = readFileSync(`${root}apps/settings/src/MacosSettings.tsx`, "utf8");
+const page = readFileSync(`${root}apps/settings/src/FeaturePages.tsx`, "utf8");
 const rust = readFileSync(`${root}crates/muelle-config/src/lib.rs`, "utf8");
 const snake = (name) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 const defaults = rust.match(/impl Default for Config \{[\s\S]*?\n\}/)?.[0] ?? "";
@@ -34,7 +34,7 @@ test("every hot corner action offered is one the config understands", () => {
   }
 });
 
-test("every language has the macOS page's texts", () => {
+test("every language has the feature pages' texts", () => {
   const english = JSON.parse(readFileSync(`${root}apps/settings/src/i18n/en.json`, "utf8"));
   const keys = [...page.matchAll(/\bt\.(\w+)/g)].map(([, key]) => key);
   for (const language of ["en", "es", "fr", "zh", "hi", "ar", "bn", "pt", "ru"]) {
@@ -43,5 +43,34 @@ test("every language has the macOS page's texts", () => {
       assert.ok(key in english, `en.${key}`);
       assert.equal(typeof texts[key], "string", `${language}.${key}`);
     }
+  }
+});
+
+/** Fields the dock keeps for itself: pins, groups and history, not settings. */
+const NOT_SETTINGS = new Set(["version", "pinned", "groups", "recent", "taskbarPins"]);
+const camel = (name) => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+const fields = [...(rust.match(/pub struct Config \{([\s\S]*?)\n\}/)?.[1] ?? "").matchAll(/^\s*pub (\w+):/gm)]
+  .map(([, field]) => camel(field))
+  .filter((field) => !NOT_SETTINGS.has(field));
+const pages = readdirSync(`${root}apps/settings/src`)
+  .filter((file) => file.endsWith(".tsx"))
+  .map((file) => readFileSync(`${root}apps/settings/src/${file}`, "utf8"))
+  .join("\n");
+const types = readFileSync(`${root}apps/settings/src/config.ts`, "utf8");
+const configType = types.match(/export interface Config \{([\s\S]*?)\n\}/)?.[1] ?? "";
+
+test("every setting in config.json has a control that reads and changes it", () => {
+  assert.ok(fields.length >= 60, `${fields.length} fields`);
+  for (const field of fields) {
+    const reads = new RegExp(String.raw`config\.${field}\b|field="${field}"`).test(pages);
+    const writes = new RegExp(String.raw`[{,]\s*${field}\s*[:},]|field="${field}"`).test(pages);
+    assert.ok(reads, `${field} is shown in Settings`);
+    assert.ok(writes, `${field} can be changed in Settings`);
+  }
+});
+
+test("the settings app's Config type names every field the dock reads", () => {
+  for (const field of fields) {
+    assert.match(configType, new RegExp(String.raw`^\s*${field}\??:`, "m"), `Config.${field}`);
   }
 });

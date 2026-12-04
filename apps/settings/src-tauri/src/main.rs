@@ -58,6 +58,48 @@ fn default_config() -> Config {
     Config::default()
 }
 
+/// The dock's own use, measured over a second: what Settings' About page
+/// shows so anyone can check that Muelle stays light.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DockPerformance {
+    running: bool,
+    /// Private memory of the dock's processes (the dock and its guard).
+    memory_bytes: u64,
+    /// Share of the whole processor over the second measured.
+    cpu_percent: f32,
+}
+
+#[tauri::command]
+async fn dock_performance() -> DockPerformance {
+    tauri::async_runtime::spawn_blocking(|| {
+        let dock = |processes: Vec<muelle_core::processes::Process>| {
+            processes
+                .into_iter()
+                .filter(|process| process.name.eq_ignore_ascii_case("muelle.exe"))
+                .collect::<Vec<_>>()
+        };
+        let then = dock(muelle_shell::processes::snapshot());
+        let started = std::time::Instant::now();
+        std::thread::sleep(Duration::from_secs(1));
+        let now = dock(muelle_shell::processes::snapshot());
+        let elapsed = u64::try_from(started.elapsed().as_nanos() / 100).unwrap_or(u64::MAX);
+        let used =
+            muelle_core::processes::top(&then, &now, elapsed, muelle_shell::processes::cores(), 1);
+        DockPerformance {
+            running: !now.is_empty(),
+            memory_bytes: now.iter().map(|process| process.memory).sum(),
+            cpu_percent: used.first().map_or(0.0, |program| program.cpu),
+        }
+    })
+    .await
+    .unwrap_or(DockPerformance {
+        running: false,
+        memory_bytes: 0,
+        cpu_percent: 0.0,
+    })
+}
+
 #[tauri::command]
 async fn set_config(
     patch: serde_json::Map<String, serde_json::Value>,
@@ -433,6 +475,7 @@ fn main() {
             install_update,
             open_release_notes,
             open_repository,
+            dock_performance,
             weather::locate_weather,
             weather_cities::search_weather_cities,
             weather::cancel_weather_location,

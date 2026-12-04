@@ -842,3 +842,34 @@ input:focus-visible {
 .weather-city-results { list-style: none; margin: 8px 0 0; padding: 0; width: 100%; }
 .weather-city-results button { width: 100%; text-align: start; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 8px; padding: 9px 10px; }
 .weather-city-results button:hover, .weather-city-results button[aria-pressed="true"] { background: var(--hover); }
+
+/* Hot Corners: a menu at each corner of a small display. */
+.corners {
+  display: grid;
+  grid-template-columns: 1fr minmax(160px, 220px) 1fr;
+  grid-template-rows: auto auto;
+  grid-template-areas: "tl screen tr" "bl screen br";
+  gap: 12px 16px;
+  align-items: center;
+  padding: 16px;
+}
+.corners[data-enabled="false"] { opacity: 0.5; }
+.corner { display: flex; }
+.corner-top-left { grid-area: tl; justify-content: flex-end; align-self: start; }
+.corner-top-right { grid-area: tr; justify-content: flex-start; align-self: start; }
+.corner-bottom-left { grid-area: bl; justify-content: flex-end; align-self: end; }
+.corner-bottom-right { grid-area: br; justify-content: flex-start; align-self: end; }
+.corners-screen { grid-area: screen; width: 100%; height: auto; }
+.corners-glass { fill: color-mix(in srgb, var(--accent, #0a84ff) 22%, transparent); stroke: currentColor; stroke-opacity: 0.35; }
+.corners-bar { fill: currentColor; opacity: 0.25; }
+.corners-dot { fill: var(--accent, #0a84ff); }
+
+.shortcut-keys {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  white-space: pre;
+}
