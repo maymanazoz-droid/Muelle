@@ -532,10 +532,12 @@ fn native_system_monitor_sits_beside_the_app_name_and_samples_only_while_shown()
             super::monitor::Column {
                 lines: vec![format!("CPU {cpu}"), "RAM 48%".to_owned()],
                 graph: None,
+                icon: None,
             },
             super::monitor::Column {
                 lines: vec!["↑ 12 KB/s".to_owned(), format!("↓ {down}")],
                 graph: None,
+                icon: None,
             },
         ]
     };

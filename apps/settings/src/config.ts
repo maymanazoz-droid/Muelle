@@ -61,7 +61,7 @@ export interface MonitorItems {
   disk: boolean;
   network: boolean;
 }
-export type MonitorStyle = "text" | "graph";
+export type MonitorStyle = "text" | "graph" | "icons";
 
 export interface WeatherLocation {
   latitudeE2: number;

@@ -144,6 +144,16 @@ pub(crate) mod network_glyph {
 }
 
 /// A symbol the menu bar draws itself (see `Gfx::symbol_brush`).
+/// A computer part the system monitor can picture.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Processor,
+    Memory,
+    Graphics,
+    Disk,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Symbol {
     /// Bars 0-3; not connected draws every arc faint.
@@ -1610,6 +1620,130 @@ impl Gfx {
     }
 
     /// Two switches, one on and one off: the control center glyph.
+    /// A small outline of a computer part for the system monitor, in the
+    /// bar's ink: our own drawings, `side` pixels square.
+    #[allow(dead_code)]
+    pub fn part_brush(&self, part: Part, side: f32, ink: Ink) -> Result<LabelBrush> {
+        let side = side.round().max(8.0);
+        let brush = self.draw(side as u32, side as u32, |dc| {
+            let stroke = (side / 11.0).max(1.0);
+            let s = side;
+            let rect = |left: f32, top: f32, right: f32, bottom: f32| D2D_RECT_F {
+                left: left * s,
+                top: top * s,
+                right: right * s,
+                bottom: bottom * s,
+            };
+            let rounded = |rect: D2D_RECT_F, radius: f32| D2D1_ROUNDED_RECT {
+                rect,
+                radiusX: radius * s,
+                radiusY: radius * s,
+            };
+            // SAFETY: The brush lives for the drawing calls.
+            unsafe {
+                let ink = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: x0 * s,
+                            Y: y0 * s,
+                        },
+                        Vector2 {
+                            X: x1 * s,
+                            Y: y1 * s,
+                        },
+                        &ink,
+                        stroke,
+                        None,
+                    );
+                };
+                match part {
+                    // A chip with pins on every side.
+                    Part::Processor => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.25, 0.25, 0.75, 0.75), 0.08),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        dc.FillRectangle(&rect(0.4, 0.4, 0.6, 0.6), &ink);
+                        for at in [0.38, 0.62] {
+                            line(at, 0.06, at, 0.25);
+                            line(at, 0.75, at, 0.94);
+                            line(0.06, at, 0.25, at);
+                            line(0.75, at, 0.94, at);
+                        }
+                    }
+                    // A memory stick: a long board with contacts below.
+                    Part::Memory => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.06, 0.28, 0.94, 0.66), 0.06),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        for at in [0.24, 0.42, 0.6, 0.78] {
+                            dc.FillRectangle(&rect(at - 0.05, 0.38, at + 0.05, 0.56), &ink);
+                            line(at, 0.66, at, 0.8);
+                        }
+                    }
+                    // A graphics card: a board with its fan.
+                    Part::Graphics => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.06, 0.22, 0.94, 0.72), 0.08),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        dc.DrawEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 {
+                                    X: 0.38 * s,
+                                    Y: 0.47 * s,
+                                },
+                                radiusX: 0.15 * s,
+                                radiusY: 0.15 * s,
+                            },
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        line(0.62, 0.38, 0.82, 0.38);
+                        line(0.62, 0.56, 0.82, 0.56);
+                        line(0.18, 0.72, 0.18, 0.86);
+                    }
+                    // A drive with its light.
+                    Part::Disk => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.1, 0.24, 0.9, 0.76), 0.12),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        line(0.1, 0.56, 0.9, 0.56);
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 {
+                                    X: 0.74 * s,
+                                    Y: 0.66 * s,
+                                },
+                                radiusX: 0.05 * s,
+                                radiusY: 0.05 * s,
+                            },
+                            &ink,
+                        );
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width: side,
+            height: side,
+        })
+    }
+
     /// One dot per virtual desktop, the current one filled, the others
     /// outlined, for the menu bar.
     pub fn desktops_brush(

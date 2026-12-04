@@ -737,6 +737,9 @@ impl Default for MonitorItems {
 pub enum MonitorStyle {
     /// A graph of the last minute under each share.
     Graph,
+    /// A small picture of each part (processor, memory, graphics, disk)
+    /// beside its value.
+    Icons,
     /// Name and value, two to a column. Also what an unknown value from a
     /// newer version reads as.
     #[default]
@@ -1326,6 +1329,8 @@ mod tests {
         assert!(saved.menu_bar_monitor_items.cpu && saved.menu_bar_monitor_items.gpu);
         assert!(saved.menu_bar_monitor_items.disk && !saved.menu_bar_monitor_items.network);
         assert_eq!(saved.menu_bar_monitor_style, MonitorStyle::Graph);
+        let icons: MonitorStyle = serde_json::from_str("\"icons\"")?;
+        assert_eq!(icons, MonitorStyle::Icons);
         let unknown: MonitorStyle = serde_json::from_str("\"sparkles\"")?;
         assert_eq!(unknown, MonitorStyle::Text);
         Ok(())

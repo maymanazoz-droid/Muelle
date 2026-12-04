@@ -255,6 +255,7 @@ export function MonitorPage({ config, texts: t, onChange }: PageProps) {
           options={[
             { value: "text", label: t.monitorStyleText },
             { value: "graph", label: t.monitorStyleGraph },
+            { value: "icons", label: t.monitorStyleIcons },
           ]}
           onChange={(menuBarMonitorStyle) => onChange({ menuBarMonitorStyle })}
         />

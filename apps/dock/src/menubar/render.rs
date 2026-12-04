@@ -21,8 +21,8 @@ use crate::{
 
 use super::{
     Action, HEIGHT, HIT_SLOP, ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit,
-    Look, MENU_GAP, MONITOR_COLUMN_GAP, MONITOR_FONT, MONITOR_GRAPH_WIDTH, MONITOR_TUCK, MenuBar,
-    PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN, SIDE_MARGIN, Span,
+    Look, MENU_GAP, MONITOR_COLUMN_GAP, MONITOR_FONT, MONITOR_GRAPH_WIDTH, MONITOR_ICON,
+    MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN, SIDE_MARGIN, Span,
     controls::{volume_popover_layout, volume_span_under},
     glyph,
     island::{
@@ -162,10 +162,15 @@ impl MenuBar {
             if self.monitor_widths.0 != scale || self.monitor_widths.1.len() != columns.len() {
                 self.monitor_widths = (scale, vec![0.0; columns.len()]);
             }
+            let icon_side = px(MONITOR_ICON);
+            let icon_gap = px(3.0);
             for (column, lines) in brushes.iter().enumerate() {
                 let mut widest = lines.iter().map(|brush| brush.width).fold(0.0, f32::max);
                 if columns[column].graph.is_some() {
                     widest = widest.max(px(MONITOR_GRAPH_WIDTH));
+                }
+                if columns[column].icon.is_some() {
+                    widest += icon_side + icon_gap;
                 }
                 self.monitor_widths.1[column] = self.monitor_widths.1[column].max(widest);
             }
@@ -187,13 +192,37 @@ impl MenuBar {
             for (column, lines) in brushes.iter().enumerate() {
                 let graph = columns[column].graph.as_ref();
                 let rows = lines.len() + usize::from(graph.is_some());
+                let mut text_left = left;
+                if let Some(series) = columns[column].icon {
+                    let part = match series {
+                        super::monitor::Series::Cpu => crate::gfx::Part::Processor,
+                        super::monitor::Series::Memory => crate::gfx::Part::Memory,
+                        super::monitor::Series::Gpu => crate::gfx::Part::Graphics,
+                        super::monitor::Series::Disk => crate::gfx::Part::Disk,
+                    };
+                    let icon = gfx.part_brush(part, icon_side, ink)?;
+                    put(
+                        &icon.brush.cast()?,
+                        left,
+                        (height - icon.height) / 2.0,
+                        icon.width,
+                        icon.height,
+                    )?;
+                    text_left += icon.width + icon_gap;
+                }
                 for (row, brush) in lines.iter().enumerate() {
                     let top = match (rows, row) {
                         (1, _) => (height - brush.height) / 2.0,
                         (_, 0) => height / 2.0 - brush.height + px(MONITOR_TUCK),
                         _ => height / 2.0 - px(MONITOR_TUCK),
                     };
-                    put(&brush.brush.cast()?, left, top, brush.width, brush.height)?;
+                    put(
+                        &brush.brush.cast()?,
+                        text_left,
+                        top,
+                        brush.width,
+                        brush.height,
+                    )?;
                 }
                 if let Some(values) = graph {
                     let graph_height = (height / 2.0 - px(MONITOR_TUCK) - px(3.0)).max(px(6.0));

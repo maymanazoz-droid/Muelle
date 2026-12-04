@@ -296,5 +296,6 @@
   "appSwitcherHint": "Alt+Tab shows one icon per app, most recent first, as Command-Tab does on a Mac. Release Alt to switch, Esc to stay.",
   "desktopsPage": "Desktops",
   "menuBarDesktops": "Desktops in the menu bar",
-  "menuBarDesktopsHint": "With two or more virtual desktops, the menu bar shows a dot for each, the current one filled. Click to switch, add one or open Mission Control."
+  "menuBarDesktopsHint": "With two or more virtual desktops, the menu bar shows a dot for each, the current one filled. Click to switch, add one or open Mission Control.",
+  "monitorStyleIcons": "Icons"
 }

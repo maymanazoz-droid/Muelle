@@ -101,12 +101,13 @@ pub fn clear() {
     }
 }
 
-/// One column of the monitor: one or two lines of text, or a line over a
-/// graph.
+/// One column of the monitor: one or two lines of text, a line over a
+/// graph, or a value beside a small picture of its part.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Column {
     pub lines: Vec<String>,
     pub graph: Option<Vec<u8>>,
+    pub icon: Option<Series>,
 }
 
 /// The columns for `reading`, left to right: shares two to a column (or
@@ -119,6 +120,11 @@ pub fn columns(
     comma: bool,
     history: impl Fn(Series) -> Vec<u8>,
 ) -> Vec<Column> {
+    let value = |series: Series| {
+        series
+            .value(reading)
+            .map_or_else(|| "—".to_owned(), |value| format!("{value}%"))
+    };
     let share = |series: Series| {
         series.value(reading).map_or_else(
             || format!("{} —", series.label()),
@@ -135,6 +141,15 @@ pub fn columns(
             .map(|series| Column {
                 lines: vec![share(*series)],
                 graph: Some(history(*series)),
+                icon: None,
+            })
+            .collect(),
+        MonitorStyle::Icons => shown
+            .iter()
+            .map(|series| Column {
+                lines: vec![value(*series)],
+                graph: None,
+                icon: Some(*series),
             })
             .collect(),
         MonitorStyle::Text => shown
@@ -142,6 +157,7 @@ pub fn columns(
             .map(|pair| Column {
                 lines: pair.iter().map(|series| share(*series)).collect(),
                 graph: None,
+                icon: None,
             })
             .collect(),
     };
@@ -155,6 +171,7 @@ pub fn columns(
         columns.push(Column {
             lines: vec![speed('↑', reading.up), speed('↓', reading.down)],
             graph: None,
+            icon: None,
         });
     }
     columns
@@ -227,6 +244,26 @@ mod tests {
         assert_eq!(graphs[0].lines, ["CPU 12%"]);
         assert_eq!(graphs[0].graph.as_deref(), Some(&[3, 3, 3][..]));
         assert_eq!(graphs[2].graph, None);
+    }
+
+    #[test]
+    fn icons_put_each_value_beside_its_part() {
+        let icons = columns(
+            &reading(),
+            &MonitorItems {
+                disk: true,
+                ..MonitorItems::default()
+            },
+            MonitorStyle::Icons,
+            false,
+            no_history,
+        );
+        assert_eq!(icons.len(), 4);
+        assert_eq!(icons[0].lines, ["12%"]);
+        assert_eq!(icons[0].icon, Some(Series::Cpu));
+        assert_eq!(icons[2].lines, ["—"]);
+        assert_eq!(icons[2].icon, Some(Series::Disk));
+        assert_eq!(icons[3].icon, None);
     }
 
     #[test]

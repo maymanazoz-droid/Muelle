@@ -106,6 +106,8 @@ const MONITOR_TUCK: f32 = 1.0;
 const MONITOR_COLUMN_GAP: f32 = 8.0;
 /// The narrowest a graph is drawn, in logical pixels.
 const MONITOR_GRAPH_WIDTH: f32 = 34.0;
+/// The side of a part's picture in the icons style.
+const MONITOR_ICON: f32 = 13.0;
 /// The network lost this long is worth a word from the mascot; shorter
 /// drops (Wi-Fi roaming, a router restarting) say nothing.
 const NETWORK_TIMER: usize = 7;
