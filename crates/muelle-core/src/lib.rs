@@ -11,6 +11,7 @@ pub mod hotkey;
 pub mod layout;
 pub mod magnify;
 pub mod preview;
+pub mod processes;
 pub mod roster;
 pub mod search;
 pub mod spring;
