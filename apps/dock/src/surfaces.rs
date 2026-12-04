@@ -14,6 +14,7 @@ use crate::{
     panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
     sheet::{self, Placement, Sheet},
     spotlight::Spotlight,
+    switcher::Switcher,
 };
 
 /// A surface to open as soon as the current one has closed: a Control
@@ -43,6 +44,8 @@ pub enum Surface {
     Calendar(POINT),
     /// The system monitor's graphs and busiest programs.
     Monitor(POINT),
+    /// The app switcher, held open by Alt; `true` starts going back.
+    Switcher(bool),
 }
 
 fn cursor() -> POINT {
@@ -56,7 +59,12 @@ fn cursor() -> POINT {
 /// second click on what opened it).
 pub fn show(surface: Surface) {
     if sheet::is_open() {
-        sheet::request_close();
+        if let Surface::Switcher(_) = surface {
+            // Alt+Tab over another surface leaves that surface alone.
+            crate::switcher::abandon();
+        } else {
+            sheet::request_close();
+        }
         return;
     }
     let Some((gfx, owner)) = crate::app::surface_host() else {
@@ -100,6 +108,17 @@ fn open(
             };
             return sheet::run(gfx, owner, &mut spotlight, placement, look);
         }
+        Surface::Switcher(back) => {
+            let mut switcher = Switcher::new(back);
+            if switcher.is_empty() {
+                return Ok(());
+            }
+            let placement = Placement::Centered {
+                anchor: cursor(),
+                top: 0.42,
+            };
+            return sheet::run(gfx, owner, &mut switcher, placement, look);
+        }
         Surface::ControlCenter(anchor) => Box::new(ControlCenter::new(anchor)),
         Surface::Battery(_) => Box::new(BatteryPanel::new()),
         Surface::Network(_) => Box::new(NetworkPanel::new()),
@@ -112,7 +131,7 @@ fn open(
         | Surface::Network(point)
         | Surface::Calendar(point)
         | Surface::Monitor(point) => point,
-        Surface::Launchpad | Surface::Spotlight => cursor(),
+        Surface::Launchpad | Surface::Spotlight | Surface::Switcher(_) => cursor(),
     };
     sheet::run(gfx, owner, panel.as_mut(), Placement::Below(anchor), look)
 }

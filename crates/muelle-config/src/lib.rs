@@ -186,6 +186,10 @@ pub struct Config {
     /// Icons that are not already tiles sit on a light rounded square, as
     /// macOS shows them since Big Sur, in the dock and in Launchpad.
     pub icon_plates: bool,
+    /// Alt+Tab shows the macOS app switcher, one icon per app, instead of
+    /// Windows' window switcher. Off by default: it takes over a key every
+    /// Windows user knows.
+    pub app_switcher: bool,
     /// The menu bar starts with a logo that opens a system menu (About this
     /// PC, Settings, Sleep, Restart, Shut Down, Lock).
     pub menu_bar_logo_menu: bool,
@@ -637,6 +641,7 @@ impl Default for Config {
             macos_style: true,
             launchpad: true,
             icon_plates: true,
+            app_switcher: false,
             menu_bar_logo_menu: true,
             menu_bar_app_menus: true,
             menu_bar_windows_buttons: false,
@@ -1201,6 +1206,7 @@ mod tests {
             "macosStyle": false,
             "launchpad": false,
             "iconPlates": false,
+            "appSwitcher": true,
             "menuBarLogoMenu": false,
             "menuBarAppMenus": false,
             "menuBarWindowsButtons": true,
@@ -1222,6 +1228,7 @@ mod tests {
         };
         let saved = update_preferences(&path, patch)?;
         assert!(!saved.macos_style && !saved.launchpad && !saved.icon_plates);
+        assert!(saved.app_switcher);
         assert!(!saved.menu_bar_logo_menu && !saved.menu_bar_app_menus);
         assert!(saved.menu_bar_windows_buttons);
         assert!(!saved.control_center && !saved.clock_calendar && !saved.spotlight);
@@ -1487,7 +1494,7 @@ mod tests {
         assert!(config.jump_lists);
         // The macOS features arrive on, except the Alt+Tab replacement.
         assert!(config.macos_style && config.launchpad && config.control_center);
-        assert!(config.icon_plates);
+        assert!(config.icon_plates && !config.app_switcher);
         assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
         assert!(!config.menu_bar_windows_buttons);
         assert_eq!(config.spotlight_hotkey, "Alt+Space");

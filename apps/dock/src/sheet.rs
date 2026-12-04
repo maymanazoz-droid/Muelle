@@ -38,7 +38,7 @@ use windows::{
                 GetForegroundWindow, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MSG,
                 PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOWNA, SWP_NOACTIVATE,
                 SWP_NOMOVE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos,
-                ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE,
+                ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CANCELMODE,
                 WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
                 WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSKEYDOWN, WM_TIMER,
                 WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
@@ -165,6 +165,21 @@ pub trait Sheet {
     }
     /// How often `tick` runs while the sheet shows, for live content; none
     /// by default, so a sheet costs nothing while it waits.
+    /// The sheet's window exists, at `hwnd`: for a sheet that other threads
+    /// post messages to.
+    fn opened(&mut self, _hwnd: HWND) {}
+
+    /// A message of `WM_APP` or above posted to the sheet's window.
+    fn message(&mut self, _cx: &Context, _message: u32, _w: usize) -> Reply {
+        Reply::Nothing
+    }
+
+    /// Whether closing gives the focus back to the window that had it. A
+    /// sheet that activated another window says no.
+    fn restores_focus(&self) -> bool {
+        true
+    }
+
     fn tick_ms(&self) -> Option<u32> {
         None
     }
@@ -306,6 +321,7 @@ impl<'a> Host<'a> {
             previous: HWND::default(),
             full_screen,
         };
+        host.sheet.opened(hwnd);
         host.build()?;
         host.appear(match placement {
             Placement::Below(_) => Vector2::new(width / 2.0, 0.0),
@@ -453,6 +469,7 @@ impl<'a> Host<'a> {
         let armed = self.opened.elapsed() > ARM_DELAY;
         Some(match msg.message {
             WM_TIMER if msg.wParam.0 == TICK_TIMER => self.sheet.tick(&self.cx),
+            message if message >= WM_APP => self.sheet.message(&self.cx, message, msg.wParam.0),
             WM_TIMER if msg.wParam.0 == FOCUS_TIMER => {
                 // SAFETY: Read-only query.
                 let front = unsafe { GetForegroundWindow() };
@@ -499,7 +516,8 @@ impl<'a> Host<'a> {
         // user activated something else meanwhile.
         unsafe {
             let foreground = GetForegroundWindow();
-            let restore = foreground == self.hwnd || foreground == self.owner;
+            let restore = self.sheet.restores_focus()
+                && (foreground == self.hwnd || foreground == self.owner);
             let _ = KillTimer(Some(self.hwnd), FOCUS_TIMER);
             let _ = KillTimer(Some(self.hwnd), TICK_TIMER);
             let _ = ReleaseCapture();

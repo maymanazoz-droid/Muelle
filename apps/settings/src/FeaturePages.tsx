@@ -15,6 +15,7 @@ export const MACOS_DEFAULTS = {
   macosStyle: true,
   launchpad: true,
   iconPlates: true,
+  appSwitcher: false,
   menuBarLogoMenu: true,
   menuBarAppMenus: true,
   menuBarWindowsButtons: false,
@@ -264,7 +265,7 @@ export function MonitorPage({ config, texts: t, onChange }: PageProps) {
 
 /** Every shortcut Muelle answers, and the one that can change. */
 export function ShortcutsPage(props: PageProps) {
-  const { texts: t } = props;
+  const { config, texts: t, onChange } = props;
   const fixed: readonly [string, string][] = [
     [t.shortcutLaunchpadSearch, t.shortcutTypeToSearch],
     [t.shortcutLaunchpadPages, "← →  PgUp PgDn"],
@@ -279,6 +280,7 @@ export function ShortcutsPage(props: PageProps) {
         <Row label={t.spotlight} hint={t.spotlightHint}>
           <SpotlightShortcut {...props} />
         </Row>
+        <FlagRow config={config} onChange={onChange} field="appSwitcher" label={t.appSwitcher} hint={t.appSwitcherHint} />
       </Card>
       <Card>
         {fixed.map(([label, keys]) => (

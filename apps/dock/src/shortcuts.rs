@@ -62,6 +62,7 @@ struct State {
 /// Registers the shortcut and starts or stops hot corners to match
 /// `config`. Called when the dock starts and when its settings change.
 pub fn sync(window: HWND, config: &Config) {
+    crate::switcher::sync(window, config.app_switcher);
     let mut guard = STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

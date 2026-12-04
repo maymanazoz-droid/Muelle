@@ -143,6 +143,8 @@ export interface Config {
   launchpad?: boolean;
   /** Free-form icons sit on a light rounded square, as on macOS. */
   iconPlates?: boolean;
+  /** Alt+Tab shows the macOS app switcher instead of Windows' own. */
+  appSwitcher?: boolean;
   menuBarLogoMenu?: boolean;
   menuBarAppMenus?: boolean;
   /** Task View, Widgets and the hidden-icons arrow in the menu bar. */

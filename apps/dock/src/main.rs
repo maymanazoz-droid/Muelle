@@ -43,6 +43,7 @@ mod shortcuts;
 mod spotlight;
 mod strings;
 mod surfaces;
+mod switcher;
 mod thumbnails;
 mod tokens;
 mod tray;

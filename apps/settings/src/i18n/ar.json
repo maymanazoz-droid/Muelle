@@ -291,5 +291,7 @@
   "performanceCpu": "المعالج",
   "performanceNotRunning": "الـ Dock لا يعمل.",
   "iconPlates": "لوحات الأيقونات",
-  "iconPlatesHint": "تضع الأيقونات غير المربعة على مربع بزوايا مستديرة في الـ Dock وLaunchpad."
+  "iconPlatesHint": "تضع الأيقونات غير المربعة على مربع بزوايا مستديرة في الـ Dock وLaunchpad.",
+  "appSwitcher": "مبدّل التطبيقات على Alt+Tab",
+  "appSwitcherHint": "يعرض Alt+Tab أيقونة لكل تطبيق، الأحدث أولاً، مثل Command-Tab على الماك. اترك Alt للتبديل، وEsc للبقاء."
 }

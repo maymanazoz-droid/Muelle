@@ -603,6 +603,11 @@ pub(super) unsafe extern "system" fn wndproc(
                 Ok(Some(Outside::Surface(crate::surfaces::Surface::Spotlight)))
             });
         }
+        crate::switcher::OPEN => with_app_then("selector de apps", |_| {
+            Ok(Some(Outside::Surface(crate::surfaces::Surface::Switcher(
+                w.0 == 1,
+            ))))
+        }),
         crate::shortcuts::CORNER_FIRED => with_app_then("esquina activa", |app| {
             let Some(corner) = crate::shortcuts::corner_from(w.0) else {
                 return Ok(None);

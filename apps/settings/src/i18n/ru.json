@@ -291,5 +291,7 @@
   "performanceCpu": "CPU",
   "performanceNotRunning": "The dock is not running.",
   "iconPlates": "Icon plates",
-  "iconPlatesHint": "Put icons that are not already tiles on a rounded square, in the Dock and Launchpad."
+  "iconPlatesHint": "Put icons that are not already tiles on a rounded square, in the Dock and Launchpad.",
+  "appSwitcher": "App switcher on Alt+Tab",
+  "appSwitcherHint": "Alt+Tab shows one icon per app, most recent first, as Command-Tab does on a Mac. Release Alt to switch, Esc to stay."
 }
