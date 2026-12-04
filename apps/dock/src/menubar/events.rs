@@ -477,10 +477,8 @@ impl MenuBar {
     /// auto-hidden bar costs nothing (issue #64).
     pub(super) fn sync_monitor(&mut self, shown: bool) {
         // A copy shows the primary bar's readings.
-        let wanted = self.widgets.system_monitor
-            && shown
-            && !self.session_locked
-            && self.mirror.is_none();
+        let wanted =
+            self.widgets.system_monitor && shown && !self.session_locked && self.mirror.is_none();
         if wanted == self.monitor.is_some() {
             return;
         }
