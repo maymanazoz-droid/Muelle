@@ -23,6 +23,8 @@ mod app {
 mod menu;
 #[path = "../../../apps/dock/src/scene.rs"]
 mod scene;
+#[path = "../../../apps/dock/src/tokens.rs"]
+mod tokens;
 
 use std::{io::Write, time::Duration};
 
