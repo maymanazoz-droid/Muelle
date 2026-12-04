@@ -21,6 +21,7 @@ mod events;
 mod island;
 mod keyboard;
 mod lifecycle;
+pub(crate) mod monitor;
 mod paint;
 mod panels;
 mod render;
@@ -103,6 +104,8 @@ const MONITOR_FONT: f32 = 10.0;
 /// How far each line reaches past the middle of the bar, in logical pixels.
 const MONITOR_TUCK: f32 = 1.0;
 const MONITOR_COLUMN_GAP: f32 = 8.0;
+/// The narrowest a graph is drawn, in logical pixels.
+const MONITOR_GRAPH_WIDTH: f32 = 34.0;
 /// The network lost this long is worth a word from the mascot; shorter
 /// drops (Wi-Fi roaming, a router restarting) say nothing.
 const NETWORK_TIMER: usize = 7;
@@ -208,6 +211,9 @@ pub struct MenuBarWidgets {
     pub notifications: bool,
     /// CPU, memory and network speed (`Config::menu_bar_system_monitor`).
     pub system_monitor: bool,
+    /// Which readings it shows, and how.
+    pub monitor_items: muelle_config::MonitorItems,
+    pub monitor_style: muelle_config::MonitorStyle,
     /// The logo at the left that opens the system menu.
     pub logo: bool,
     /// The front app's menus after its name.
@@ -228,6 +234,8 @@ impl Default for MenuBarWidgets {
             island_style: IslandStyle::Notch,
             notifications: false,
             system_monitor: false,
+            monitor_items: muelle_config::MonitorItems::default(),
+            monitor_style: muelle_config::MonitorStyle::default(),
             logo: true,
             app_menus: true,
             windows_buttons: false,
@@ -254,8 +262,8 @@ struct Status {
 struct Look {
     tray: tray::Snapshot,
     accessories: [Option<AccessoryReading>; 2],
-    /// The system monitor's lines (see `MenuBar::monitor_lines`) while on.
-    monitor: Option<[String; 4]>,
+    /// The system monitor's columns (see `MenuBar::monitor_lines`) while on.
+    monitor: Option<Vec<monitor::Column>>,
     language: Language,
     screen: RECT,
     scale: f32,
@@ -564,9 +572,11 @@ pub struct MenuBar {
     /// The system monitor's counters, only while it samples (issue #64).
     monitor: Option<muelle_shell::monitor::Sampler>,
     monitor_reading: muelle_shell::monitor::Reading,
+    /// The session is locked: the monitor stops sampling until it unlocks.
+    session_locked: bool,
     /// Widest each monitor column has been at this scale: digits changing
     /// width must not shift the rest of the bar every two seconds.
-    monitor_widths: (f32, [f32; 2]),
+    monitor_widths: (f32, Vec<f32>),
     hwnd: HWND,
     _target: DesktopWindowTarget,
     /// Stable parent: content refreshes must not restart reveal animations.

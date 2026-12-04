@@ -10,6 +10,7 @@ use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
 use crate::{
     appearance,
     launchpad::Launchpad,
+    monitor_panel::MonitorPanel,
     panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
     sheet::{self, Placement, Sheet},
     spotlight::Spotlight,
@@ -40,6 +41,8 @@ pub enum Surface {
     Battery(POINT),
     Network(POINT),
     Calendar(POINT),
+    /// The system monitor's graphs and busiest programs.
+    Monitor(POINT),
 }
 
 fn cursor() -> POINT {
@@ -101,12 +104,14 @@ fn open(
         Surface::Battery(_) => Box::new(BatteryPanel::new()),
         Surface::Network(_) => Box::new(NetworkPanel::new()),
         Surface::Calendar(_) => Box::new(CalendarPanel::new()),
+        Surface::Monitor(_) => Box::new(MonitorPanel::new()),
     };
     let anchor = match surface {
         Surface::ControlCenter(point)
         | Surface::Battery(point)
         | Surface::Network(point)
-        | Surface::Calendar(point) => point,
+        | Surface::Calendar(point)
+        | Surface::Monitor(point) => point,
         Surface::Launchpad | Surface::Spotlight => cursor(),
     };
     sheet::run(gfx, owner, panel.as_mut(), Placement::Below(anchor), look)

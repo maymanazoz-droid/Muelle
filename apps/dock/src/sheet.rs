@@ -163,6 +163,14 @@ pub trait Sheet {
     fn closes_outside(&self) -> bool {
         true
     }
+    /// How often `tick` runs while the sheet shows, for live content; none
+    /// by default, so a sheet costs nothing while it waits.
+    fn tick_ms(&self) -> Option<u32> {
+        None
+    }
+    fn tick(&mut self, _cx: &Context) -> Reply {
+        Reply::Nothing
+    }
 }
 
 /// Set by the window procedure when the sheet loses the focus.
@@ -172,6 +180,7 @@ static OPEN: AtomicBool = AtomicBool::new(false);
 /// Asks the open sheet to close (a second click on what opened it).
 static CLOSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 const FOCUS_TIMER: usize = 1;
+const TICK_TIMER: usize = 2;
 /// The release of the click that opened the sheet must not act in it.
 const ARM_DELAY: Duration = Duration::from_millis(250);
 
@@ -316,6 +325,9 @@ impl<'a> Host<'a> {
                 SetCapture(hwnd);
             }
             SetTimer(Some(hwnd), FOCUS_TIMER, 250, None);
+            if let Some(every) = host.sheet.tick_ms() {
+                SetTimer(Some(hwnd), TICK_TIMER, every.max(250), None);
+            }
         }
         Ok(host)
     }
@@ -440,6 +452,7 @@ impl<'a> Host<'a> {
         let inside = x >= 0.0 && y >= 0.0 && x < self.width && y < self.height;
         let armed = self.opened.elapsed() > ARM_DELAY;
         Some(match msg.message {
+            WM_TIMER if msg.wParam.0 == TICK_TIMER => self.sheet.tick(&self.cx),
             WM_TIMER if msg.wParam.0 == FOCUS_TIMER => {
                 // SAFETY: Read-only query.
                 let front = unsafe { GetForegroundWindow() };
@@ -488,6 +501,7 @@ impl<'a> Host<'a> {
             let foreground = GetForegroundWindow();
             let restore = foreground == self.hwnd || foreground == self.owner;
             let _ = KillTimer(Some(self.hwnd), FOCUS_TIMER);
+            let _ = KillTimer(Some(self.hwnd), TICK_TIMER);
             let _ = ReleaseCapture();
             let _ = DestroyWindow(self.hwnd);
             let _ = PostMessageW(Some(self.owner), WM_NULL, WPARAM(0), LPARAM(0));

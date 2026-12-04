@@ -334,6 +334,9 @@ impl MenuBar {
             Some(Action::TaskView) => launcher::open_task_view(),
             Some(Action::Widgets) => launcher::open_widgets(),
             Some(Action::Bluetooth) => launcher::open_bluetooth(),
+            Some(Action::SystemMonitor) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::Monitor(point(anchor)));
+            }
             Some(Action::SystemMonitor) => {
                 let _ = launcher::open("taskmgr.exe");
             }
@@ -474,12 +477,19 @@ impl MenuBar {
     /// auto-hidden bar costs nothing (issue #64).
     pub(super) fn sync_monitor(&mut self, shown: bool) {
         // A copy shows the primary bar's readings.
-        let wanted = self.widgets.system_monitor && shown && self.mirror.is_none();
+        let wanted = self.widgets.system_monitor
+            && shown
+            && !self.session_locked
+            && self.mirror.is_none();
         if wanted == self.monitor.is_some() {
             return;
         }
         if wanted {
-            let mut sampler = muelle_shell::monitor::Sampler::default();
+            let mut sampler = muelle_shell::monitor::Sampler::with(muelle_shell::monitor::Extras {
+                gpu: self.widgets.monitor_items.gpu,
+                disk: self.widgets.monitor_items.disk,
+            });
+            super::monitor::clear();
             // Memory reads at once; CPU and network keep their last values
             // until the first sample, half a second later.
             self.monitor_reading.memory = sampler.sample().memory;
@@ -497,12 +507,20 @@ impl MenuBar {
         }
     }
 
+    /// The screen locked or unlocked: nobody sees the monitor while locked.
+    pub fn set_session_locked(&mut self, locked: bool) {
+        self.session_locked = locked;
+        let shown = self.visible && !(self.auto_hide && !self.revealed);
+        self.sync_monitor(shown);
+    }
+
     /// A new sample of the system monitor; redraws if what it shows changed.
     pub fn monitor_tick(&mut self, gfx: &Gfx) -> Result<()> {
         let Some(sampler) = &mut self.monitor else {
             return Ok(());
         };
         self.monitor_reading = sampler.sample();
+        super::monitor::record(&self.monitor_reading);
         // SAFETY: A timer on our own window; after the first sample, the
         // regular interval.
         unsafe {
@@ -515,36 +533,23 @@ impl MenuBar {
         self.apply_look(gfx, look)
     }
 
-    /// CPU and memory, then upload and download, as the bar shows them.
-    pub(super) fn monitor_lines(&self) -> Option<[String; 4]> {
+    /// The monitor's columns as the bar shows them (see `monitor::columns`).
+    pub(super) fn monitor_lines(&self) -> Option<Vec<super::monitor::Column>> {
         if !self.widgets.system_monitor {
             return None;
         }
-        let reading = self.monitor_reading;
         let comma = matches!(
             strings::language(),
             Language::Es | Language::Fr | Language::Pt | Language::Ru
         );
-        let share = |label: &str, value: Option<u8>| {
-            value.map_or_else(|| format!("{label} —"), |value| format!("{label} {value}%"))
-        };
-        let speed = |arrow: char, value: Option<u64>| {
-            value.map_or_else(
-                || format!("{arrow} —"),
-                |value| {
-                    format!(
-                        "{arrow} {}",
-                        muelle_shell::monitor::format_rate(value, comma)
-                    )
-                },
-            )
-        };
-        Some([
-            share("CPU", reading.cpu),
-            share("RAM", reading.memory),
-            speed('↑', reading.up),
-            speed('↓', reading.down),
-        ])
+        let columns = super::monitor::columns(
+            &self.monitor_reading,
+            &self.widgets.monitor_items,
+            self.widgets.monitor_style,
+            comma,
+            super::monitor::history,
+        );
+        (!columns.is_empty()).then_some(columns)
     }
 
     /// Track changes only need to update the contents of the island.

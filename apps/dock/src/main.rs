@@ -30,6 +30,7 @@ mod media;
 mod menu;
 mod menubar;
 mod moments;
+mod monitor_panel;
 mod multi_window_view;
 mod overlays;
 mod panels;

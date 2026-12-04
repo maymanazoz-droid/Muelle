@@ -360,6 +360,8 @@ impl App {
             island_style: self.config.menu_bar_island_style,
             notifications: self.config.menu_bar_notifications,
             system_monitor: self.config.menu_bar_system_monitor,
+            monitor_items: self.config.menu_bar_monitor_items,
+            monitor_style: self.config.menu_bar_monitor_style,
             logo: self.config.menu_bar_logo_menu,
             app_menus: self.config.menu_bar_app_menus,
             windows_buttons: self.config.menu_bar_windows_buttons,

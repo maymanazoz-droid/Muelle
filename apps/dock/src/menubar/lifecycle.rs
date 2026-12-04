@@ -140,7 +140,8 @@ impl MenuBar {
             accessory_retry_at: Instant::now() + Duration::from_secs(60),
             monitor: None,
             monitor_reading: muelle_shell::monitor::Reading::default(),
-            monitor_widths: (0.0, [0.0; 2]),
+            session_locked: false,
+            monitor_widths: (0.0, Vec::new()),
             hwnd,
             _target: target,
             surface,
@@ -660,6 +661,14 @@ impl MenuBar {
             } else {
                 Vec::new()
             };
+        }
+        let extras = |widgets: &MenuBarWidgets| muelle_shell::monitor::Extras {
+            gpu: widgets.monitor_items.gpu,
+            disk: widgets.monitor_items.disk,
+        };
+        if extras(&self.widgets) != extras(&widgets) && self.monitor.is_some() {
+            // The GPU and disks are opened only while shown.
+            self.monitor = Some(muelle_shell::monitor::Sampler::with(extras(&widgets)));
         }
         self.widgets = widgets;
         self.refresh(gfx)

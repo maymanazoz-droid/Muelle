@@ -47,7 +47,7 @@ const NEXT: char = '\u{E76C}';
 
 /// Text at `(x, y)` in the panel's ink; returns its width and height.
 #[allow(clippy::too_many_arguments)]
-fn text(
+pub(crate) fn text(
     cx: &Context,
     layers: &VisualCollection,
     value: &str,
@@ -72,7 +72,7 @@ fn text(
 
 /// Text vertically centred on `middle`.
 #[allow(clippy::too_many_arguments)]
-fn text_mid(
+pub(crate) fn text_mid(
     cx: &Context,
     layers: &VisualCollection,
     value: &str,
@@ -146,7 +146,11 @@ fn round_button(
 }
 
 /// A tile behind a group of controls.
-fn tile(cx: &Context, layers: &VisualCollection, rect: (f32, f32, f32, f32)) -> Result<()> {
+pub(crate) fn tile(
+    cx: &Context,
+    layers: &VisualCollection,
+    rect: (f32, f32, f32, f32),
+) -> Result<()> {
     sheet::rounded(
         cx,
         layers,
@@ -157,7 +161,7 @@ fn tile(cx: &Context, layers: &VisualCollection, rect: (f32, f32, f32, f32)) -> 
 }
 
 /// A row that opens something: hover-free, as macOS draws "… Settings…".
-fn link(
+pub(crate) fn link(
     cx: &Context,
     layers: &VisualCollection,
     label: &str,
@@ -179,7 +183,13 @@ fn link(
     Ok(Hit::new(x, y, width, height))
 }
 
-fn separator(cx: &Context, layers: &VisualCollection, x: f32, y: f32, width: f32) -> Result<()> {
+pub(crate) fn separator(
+    cx: &Context,
+    layers: &VisualCollection,
+    x: f32,
+    y: f32,
+    width: f32,
+) -> Result<()> {
     sheet::rounded(
         cx,
         layers,

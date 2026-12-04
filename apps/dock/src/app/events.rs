@@ -766,6 +766,9 @@ pub(super) unsafe extern "system" fn wndproc(
             with_app("pausar mascota", |app| {
                 app.companion_locked(true);
                 app.weather_locked(true);
+                if let Some(bar) = &mut app.menubar {
+                    bar.set_session_locked(true);
+                }
                 Ok(())
             });
         }
@@ -773,6 +776,9 @@ pub(super) unsafe extern "system" fn wndproc(
             with_app("desbloqueo", |app| {
                 app.companion_locked(false);
                 app.weather_locked(false);
+                if let Some(bar) = &mut app.menubar {
+                    bar.set_session_locked(false);
+                }
                 app.weather_resumed()?;
                 app.arm_welcome();
                 Ok(())

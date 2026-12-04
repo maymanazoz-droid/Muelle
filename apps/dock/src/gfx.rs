@@ -1532,6 +1532,65 @@ impl Gfx {
 
     /// The menu bar's own symbols, drawn as strokes in the bar's ink, in the
     /// spirit of macOS' symbol icons (our own drawings, no Apple artwork).
+    /// A sparkline of `values` (0 to 100, oldest first) filling `width` by
+    /// `height` pixels: a faint area under a line, as Activity Monitor and
+    /// Stats draw them.
+    pub fn sparkline_brush(
+        &self,
+        values: &[u8],
+        width: f32,
+        height: f32,
+        ink: Ink,
+    ) -> Result<LabelBrush> {
+        let (width, height) = (width.round().max(2.0), height.round().max(2.0));
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            if values.len() < 2 {
+                return Ok(());
+            }
+            let step = width / (values.len() - 1) as f32;
+            let point = |index: usize, value: u8| Vector2 {
+                X: index as f32 * step,
+                Y: height - 0.5 - f32::from(value.min(100)) / 100.0 * (height - 1.0),
+            };
+            // SAFETY: The geometries and brushes live for the calls below.
+            unsafe {
+                let factory = dc.GetFactory()?;
+                let mut faint_color = ink.color();
+                faint_color.a *= 0.22;
+                let faint = dc.CreateSolidColorBrush(&faint_color, None)?;
+                let solid = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                let area = factory.CreatePathGeometry()?;
+                let sink = area.Open()?;
+                sink.BeginFigure(Vector2 { X: 0.0, Y: height }, D2D1_FIGURE_BEGIN_FILLED);
+                for (index, value) in values.iter().enumerate() {
+                    sink.AddLine(point(index, *value));
+                }
+                sink.AddLine(Vector2 {
+                    X: width,
+                    Y: height,
+                });
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                dc.FillGeometry(&area, &faint, None);
+                let line = factory.CreatePathGeometry()?;
+                let sink = line.Open()?;
+                sink.BeginFigure(point(0, values[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+                for (index, value) in values.iter().enumerate().skip(1) {
+                    sink.AddLine(point(index, *value));
+                }
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                sink.Close()?;
+                dc.DrawGeometry(&line, &solid, 1.0, None);
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width,
+            height,
+        })
+    }
+
     pub fn symbol_brush(&self, symbol: Symbol, scale: f32, ink: Ink) -> Result<LabelBrush> {
         let (width, height) = match symbol {
             Symbol::Wifi { .. } => ((18.0 * scale).round(), (14.0 * scale).round()),
