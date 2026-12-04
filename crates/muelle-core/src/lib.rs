@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod corners;
 pub mod frame;
 pub mod genie;
+pub mod hotkey;
 pub mod layout;
 pub mod magnify;
 pub mod preview;
