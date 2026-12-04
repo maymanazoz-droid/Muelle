@@ -297,5 +297,9 @@
   "desktopsPage": "سطوح المكتب",
   "menuBarDesktops": "سطوح المكتب في شريط القوائم",
   "menuBarDesktopsHint": "لما يكون عندك سطحين مكتب أو أكثر، يظهر في شريط القوائم نقطة لكل سطح والحالي ممتلئ. اضغط للتبديل أو إضافة سطح أو فتح Mission Control.",
-  "monitorStyleIcons": "أيقونة ورقم"
+  "monitorStyleIcons": "أيقونة ورقم",
+  "dynamicWallpaper": "خلفية ديناميكية",
+  "dynamicWallpaperHint": "صورة للوضع الفاتح وصورة للوضع الداكن، والـ Dock يبدّل بينهم لما ويندوز يغيّر الوضع.",
+  "dynamicWallpaperLight": "الوضع الفاتح",
+  "dynamicWallpaperDark": "الوضع الداكن"
 }

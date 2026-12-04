@@ -668,6 +668,13 @@ pub(super) unsafe extern "system" fn wndproc(
             }
         }
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            if msg == WM_SETTINGCHANGE && hwnd == main_window() {
+                // Light or dark mode may have changed: its wallpaper follows.
+                with_app("fondo dinámico", |app| {
+                    crate::dynamic_wallpaper::sync(&app.config);
+                    Ok(())
+                });
+            }
             with_app("entorno del popup del clima", |app| {
                 app.weather_environment_changed(matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED));
                 Ok(())

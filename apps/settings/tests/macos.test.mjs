@@ -41,7 +41,9 @@ test("every language has the feature pages' texts", () => {
     const texts = JSON.parse(readFileSync(`${root}apps/settings/src/i18n/${language}.json`, "utf8"));
     for (const key of keys) {
       assert.ok(key in english, `en.${key}`);
-      assert.equal(typeof texts[key], "string", `${language}.${key}`);
+      const value = texts[key];
+      const text = typeof value === "string" || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+      assert.ok(text, `${language}.${key}`);
     }
   }
 });

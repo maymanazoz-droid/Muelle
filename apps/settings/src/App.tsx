@@ -49,6 +49,7 @@ import {
   AboutPage,
   ControlCenterPage,
   DesktopsPage,
+  DynamicWallpaperCard,
   HotCornersPage,
   LaunchpadPage,
   MacosStyleRow,
@@ -476,6 +477,7 @@ export function App() {
                 wallpaperRevision.current += 1;
                 setWallpaper(image);
               }} />
+              <DynamicWallpaperCard config={config} texts={t} onChange={update} />
             </>
           ) : section === "dock" ? (
             <>

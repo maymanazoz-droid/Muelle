@@ -20,6 +20,7 @@ mod assets;
 mod bluetooth;
 mod desktops_panel;
 mod drop;
+mod dynamic_wallpaper;
 mod edge_watch;
 mod flight;
 mod folder_menu;

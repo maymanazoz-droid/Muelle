@@ -316,6 +316,7 @@ pub fn run() -> Result<()> {
         ));
         MAIN_WINDOW.store(visual.0 as isize, Ordering::Relaxed);
         crate::shortcuts::sync(visual, &app.config);
+        crate::dynamic_wallpaper::sync(&app.config);
         // The dock inherits the "ignore Ctrl+C" attribute from its parent
         // (some tools enable it), so clear it to ensure Ctrl+C is handled.
         let _ = SetConsoleCtrlHandler(None, false);

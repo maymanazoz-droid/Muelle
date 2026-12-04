@@ -162,6 +162,27 @@ pub async fn apply_wallpaper(id: u8) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+/// Keeps a gallery picture where Windows can always read it (the folder
+/// the slideshow uses), for the dock's dynamic wallpaper, and returns its
+/// path. Only accepts a catalog ID.
+#[tauri::command]
+pub async fn prepare_wallpaper(id: u8) -> Result<String, String> {
+    let asset = entry(id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let persistent = slideshow::gallery_dir()?;
+        let disposable = cache_dir()?;
+        let path = cache::materialize(asset, &persistent, |asset, output| {
+            if cache::copy_cached(asset, &disposable, output)? {
+                return Ok(());
+            }
+            cache::download(asset, output)
+        })?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn set_static(path: &Path) -> Result<(), String> {
     let path = HSTRING::from(path.as_os_str());
     // The gallery applies one image to the entire desktop. Use the

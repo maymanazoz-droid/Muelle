@@ -234,8 +234,12 @@ impl App {
         let greet = config.mascot
             && config.mascot_always_visible
             && !(self.config.mascot && self.config.mascot_always_visible);
+        if config.dynamic_wallpaper != self.config.dynamic_wallpaper {
+            crate::dynamic_wallpaper::reset();
+        }
         self.config = config;
         crate::shortcuts::sync(super::lifecycle::main_window(), &self.config);
+        crate::dynamic_wallpaper::sync(&self.config);
         if greet {
             self.greet_companion();
         }

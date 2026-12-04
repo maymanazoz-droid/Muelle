@@ -297,5 +297,9 @@
   "desktopsPage": "Desktops",
   "menuBarDesktops": "Desktops in the menu bar",
   "menuBarDesktopsHint": "With two or more virtual desktops, the menu bar shows a dot for each, the current one filled. Click to switch, add one or open Mission Control.",
-  "monitorStyleIcons": "Icons"
+  "monitorStyleIcons": "Icons",
+  "dynamicWallpaper": "Dynamic wallpaper",
+  "dynamicWallpaperHint": "One picture in light mode and another in dark mode, changed by the dock when Windows changes mode.",
+  "dynamicWallpaperLight": "Light mode",
+  "dynamicWallpaperDark": "Dark mode"
 }

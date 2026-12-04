@@ -172,6 +172,10 @@ pub struct Config {
     /// A theme of its own for the menu bar and its menus and panels (issue
     /// #54). `None`, the default, gives it the dock's `appearance`.
     pub menu_bar_appearance: Option<Appearance>,
+    /// A wallpaper for light mode and one for dark, which the dock puts on
+    /// the desktop when Windows changes between them, as macOS' automatic
+    /// desktop pictures do. `None`, the default, leaves the wallpaper alone.
+    pub dynamic_wallpaper: Option<DynamicWallpaper>,
     /// A folder shown at the right of the dock whose contents open as a
     /// menu, with a submenu for each folder inside, like a Windows 10 taskbar
     /// toolbar. Only one: the user arranges the folder as they like.
@@ -640,6 +644,7 @@ impl Default for Config {
             language: Language::Auto,
             appearance: Appearance::Auto,
             menu_bar_appearance: None,
+            dynamic_wallpaper: None,
             shortcuts_folder: None,
             macos_style: true,
             launchpad: true,
@@ -728,6 +733,26 @@ impl Default for MonitorItems {
             disk: false,
             network: true,
         }
+    }
+}
+
+/// The two pictures of a dynamic wallpaper: gallery ids, for Settings to
+/// show the choice, and the files the dock applies.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DynamicWallpaper {
+    pub light_id: u8,
+    pub dark_id: u8,
+    pub light: String,
+    pub dark: String,
+}
+
+impl DynamicWallpaper {
+    /// The file for the current theme, if it has one.
+    #[must_use]
+    pub fn for_theme(&self, light: bool) -> Option<&str> {
+        let path = if light { &self.light } else { &self.dark };
+        (!path.is_empty()).then_some(path.as_str())
     }
 }
 
@@ -1235,6 +1260,36 @@ mod tests {
         assert!(saved.auto_hide);
         assert_eq!(saved.pinned, ["browser"]);
         assert_eq!(saved.icon_size, 64);
+        Ok(())
+    }
+
+    #[test]
+    fn dynamic_wallpaper_picks_the_theme_s_file_and_round_trips() -> Result<(), ConfigError> {
+        assert_eq!(Config::default().dynamic_wallpaper, None);
+        let path = scratch("dynamic-wallpaper");
+        save(&path, &Config::default())?;
+        let patch = serde_json::json!({
+            "dynamicWallpaper": {
+                "lightId": 3,
+                "darkId": 7,
+                "light": "C:\\Walls\\day.jpg",
+                "dark": "C:\\Walls\\night.jpg"
+            }
+        });
+        let serde_json::Value::Object(patch) = patch else {
+            unreachable!("a JSON object literal");
+        };
+        let saved = update_preferences(&path, patch)?;
+        let dynamic = saved.dynamic_wallpaper.unwrap_or_default();
+        assert_eq!((dynamic.light_id, dynamic.dark_id), (3, 7));
+        assert_eq!(dynamic.for_theme(true), Some("C:\\Walls\\day.jpg"));
+        assert_eq!(dynamic.for_theme(false), Some("C:\\Walls\\night.jpg"));
+        assert_eq!(DynamicWallpaper::default().for_theme(true), None);
+        let cleared = update_preferences(
+            &path,
+            serde_json::Map::from_iter([("dynamicWallpaper".into(), serde_json::Value::Null)]),
+        )?;
+        assert_eq!(cleared.dynamic_wallpaper, None);
         Ok(())
     }
 

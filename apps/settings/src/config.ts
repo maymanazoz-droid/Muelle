@@ -135,6 +135,8 @@ export interface Config {
   appearance: Appearance;
   /** The menu bar's own theme; null (or missing) gives it the dock's. */
   menuBarAppearance: Appearance | null;
+  /** A wallpaper for light mode and one for dark, applied by the dock. */
+  dynamicWallpaper?: DynamicWallpaper | null;
   /** The folder shown at the right of the dock, whose contents open as a menu. */
   shortcutsFolder: string | null;
   /** macOS proportions for everything Muelle draws; off is the previous look. */
@@ -283,3 +285,9 @@ export const setWallpaperSlideshow = async (enabled: boolean, intervalMinutes: n
   return state;
 };
 export const installUpdate = () => invoke<void>("install_update");
+
+/** The two pictures of a dynamic wallpaper: gallery ids and their files. */
+export interface DynamicWallpaper { lightId: number; darkId: number; light: string; dark: string }
+
+/** Saves a gallery picture where Windows can always read it; returns its path. */
+export const prepareWallpaper = (id: number) => invoke<string>("prepare_wallpaper", { id });

@@ -484,6 +484,7 @@ fn main() {
             wallpaper_preview,
             wallpapers::wallpaper_selection,
             wallpapers::apply_wallpaper,
+            wallpapers::prepare_wallpaper,
             wallpapers::slideshow::wallpaper_slideshow,
             wallpapers::slideshow::set_wallpaper_slideshow
         ])

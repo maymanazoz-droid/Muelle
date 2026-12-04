@@ -6,7 +6,15 @@ import {
   SPOTLIGHT_HOTKEYS,
 } from "./config";
 import { useState } from "react";
-import { dockPerformance, type DockPerformance, type MonitorItems, type MonitorStyle } from "./config";
+import {
+  dockPerformance,
+  type DockPerformance,
+  type DynamicWallpaper,
+  type MonitorItems,
+  type MonitorStyle,
+  prepareWallpaper,
+} from "./config";
+import { WALLPAPERS } from "./wallpaper-catalog";
 import { Card, Row, Segmented, Select, Slider, SubRow, Toggle } from "./controls";
 import type { Texts } from "./i18n";
 
@@ -156,6 +164,52 @@ export function SpotlightPage(props: PageProps) {
       <FlagRow config={config} onChange={onChange} field="spotlight" label={t.spotlight} hint={t.spotlightHint} />
       <SubRow label={t.spotlightShortcut} open={flag(config, "spotlight")}>
         <SpotlightShortcut {...props} />
+      </SubRow>
+    </Card>
+  );
+}
+
+/** Light and dark pictures that follow Windows' mode, as macOS' automatic desktop pictures do. */
+export function DynamicWallpaperCard({ config, texts: t, onChange }: PageProps) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const current = config.dynamicWallpaper ?? null;
+  const choose = (lightId: number, darkId: number) => {
+    setBusy(true);
+    setFailed(false);
+    Promise.all([prepareWallpaper(lightId), prepareWallpaper(darkId)])
+      .then(([light, dark]) => onChange({ dynamicWallpaper: { lightId, darkId, light, dark } satisfies DynamicWallpaper }))
+      .catch(() => setFailed(true))
+      .finally(() => setBusy(false));
+  };
+  const options = WALLPAPERS.map(({ id }) => ({ value: String(id), label: t.wallpaperNames[id - 1] ?? String(id) }));
+  return (
+    <Card>
+      <Row label={t.dynamicWallpaper} hint={failed ? t.wallpaperApplyError : t.dynamicWallpaperHint}>
+        <Toggle
+          label={t.dynamicWallpaper}
+          checked={current !== null}
+          disabled={busy}
+          onChange={(on) => (on ? choose(1, WALLPAPERS.length > 1 ? 2 : 1) : onChange({ dynamicWallpaper: null }))}
+        />
+      </Row>
+      <SubRow label={t.dynamicWallpaperLight} open={current !== null}>
+        <Select<string>
+          label={t.dynamicWallpaperLight}
+          value={String(current?.lightId ?? 1)}
+          disabled={busy}
+          options={options}
+          onChange={(id) => choose(Number(id), current?.darkId ?? 1)}
+        />
+      </SubRow>
+      <SubRow label={t.dynamicWallpaperDark} open={current !== null}>
+        <Select<string>
+          label={t.dynamicWallpaperDark}
+          value={String(current?.darkId ?? 1)}
+          disabled={busy}
+          options={options}
+          onChange={(id) => choose(current?.lightId ?? 1, Number(id))}
+        />
       </SubRow>
     </Card>
   );
