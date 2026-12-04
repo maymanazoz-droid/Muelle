@@ -171,6 +171,42 @@ pub struct Config {
     /// menu, with a submenu for each folder inside, like a Windows 10 taskbar
     /// toolbar. Only one: the user arranges the folder as they like.
     pub shortcuts_folder: Option<String>,
+    /// macOS proportions for everything Muelle draws: continuous corners,
+    /// a hairline rim instead of the bright glass edge, macOS spacing. Off
+    /// gives back the previous Muelle look.
+    pub macos_style: bool,
+    /// The dock's first button shows a Launchpad icon and opens Muelle's
+    /// Launchpad; off, it is the Windows logo and opens Start.
+    pub launchpad: bool,
+    /// The menu bar starts with a logo that opens a system menu (About this
+    /// PC, Settings, Sleep, Restart, Shut Down, Lock).
+    pub menu_bar_logo_menu: bool,
+    /// The menu bar shows the menus of the app in front, after its name:
+    /// its real menus when it has a classic Win32 menu, otherwise generic
+    /// ones that send the usual keyboard shortcuts.
+    pub menu_bar_app_menus: bool,
+    /// Task View, Widgets and the hidden-icons arrow in the menu bar. Off by
+    /// default, as macOS has none of them.
+    pub menu_bar_windows_buttons: bool,
+    /// Battery, Wi-Fi, volume and Control Center open Muelle's own panels;
+    /// off, they open the Windows flyouts.
+    pub control_center: bool,
+    /// The clock opens a calendar panel (unless `menu_bar_clock_target` is set).
+    pub clock_calendar: bool,
+    /// What resting the pointer in each screen corner does.
+    pub hot_corners: HotCorners,
+    /// A centered search bar for apps, settings, files and math.
+    pub spotlight: bool,
+    /// Its global shortcut, such as `Alt+Space` or `Ctrl+Space`.
+    pub spotlight_hotkey: String,
+    /// Space in File Explorer previews the selected file.
+    pub quick_look: bool,
+    /// Alt+Tab shows large app icons, like Command-Tab on a Mac.
+    pub app_switcher: bool,
+    /// App icons are drawn on a uniform rounded-square plate, like macOS
+    /// icons. PNGs in `%APPDATA%\Muelle\icons\<exe name>.png` replace the
+    /// icon of that app either way.
+    pub icon_plates: bool,
     // Retired switches, whose saved values are ignored: the attention
     // indicator follows Windows' own "Show badges on taskbar apps"; icons
     // always bounce for attention; window previews always have a close
@@ -596,6 +632,68 @@ impl Default for Config {
             appearance: Appearance::Auto,
             menu_bar_appearance: None,
             shortcuts_folder: None,
+            macos_style: true,
+            launchpad: true,
+            menu_bar_logo_menu: true,
+            menu_bar_app_menus: true,
+            menu_bar_windows_buttons: false,
+            control_center: true,
+            clock_calendar: true,
+            hot_corners: HotCorners::default(),
+            spotlight: true,
+            spotlight_hotkey: "Alt+Space".to_owned(),
+            quick_look: true,
+            app_switcher: false,
+            icon_plates: false,
+        }
+    }
+}
+
+/// What a screen corner does when the pointer rests in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HotCornerAction {
+    /// Task View (Win+Tab), the closest Windows has to Mission Control.
+    MissionControl,
+    ShowDesktop,
+    Launchpad,
+    ControlCenter,
+    Notifications,
+    LockScreen,
+    /// Turns the displays off.
+    DisplaySleep,
+    ScreenSaver,
+    /// Also what an unknown value from a newer version reads as (serde
+    /// needs this fallback last).
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+/// The four hot corners and how long the pointer must rest in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[serde(rename_all = "camelCase")]
+pub struct HotCorners {
+    pub enabled: bool,
+    pub top_left: HotCornerAction,
+    pub top_right: HotCornerAction,
+    pub bottom_left: HotCornerAction,
+    pub bottom_right: HotCornerAction,
+    /// Milliseconds the pointer rests in a corner before it acts.
+    pub delay_ms: u32,
+}
+
+impl Default for HotCorners {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            // The top left is the menu bar's logo menu.
+            top_left: HotCornerAction::None,
+            top_right: HotCornerAction::None,
+            bottom_left: HotCornerAction::MissionControl,
+            bottom_right: HotCornerAction::ShowDesktop,
+            delay_ms: 250,
         }
     }
 }
@@ -1275,6 +1373,31 @@ mod tests {
         assert!(!config.accessory_battery);
         assert!(!config.show_minimized);
         assert!(config.jump_lists);
+        // The macOS features arrive on, except the Alt+Tab replacement.
+        assert!(config.macos_style && config.launchpad && config.control_center);
+        assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
+        assert!(!config.menu_bar_windows_buttons && !config.app_switcher);
+        assert_eq!(config.spotlight_hotkey, "Alt+Space");
+        assert_eq!(config.hot_corners, HotCorners::default());
+    }
+
+    #[test]
+    fn hot_corners_should_read_partial_and_unknown_values() {
+        let path = scratch("hot-corners");
+        save(&path, &Config::default()).ok();
+        fs::write(
+            &path,
+            r#"{"hotCorners":{"topRight":"launchpad","bottomLeft":"somethingNew"}}"#,
+        )
+        .ok();
+        let config = load(&path).ok().flatten().unwrap_or_default();
+        assert_eq!(config.hot_corners.top_right, HotCornerAction::Launchpad);
+        assert_eq!(config.hot_corners.bottom_left, HotCornerAction::None);
+        assert_eq!(
+            config.hot_corners.bottom_right,
+            HotCornerAction::ShowDesktop
+        );
+        assert_eq!(config.hot_corners.delay_ms, 250);
     }
 
     #[test]
