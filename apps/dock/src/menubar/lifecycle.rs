@@ -146,6 +146,9 @@ impl MenuBar {
             surface,
             appbar: AppBar::register(hwnd, APPBAR_CALLBACK),
             app_name: String::new(),
+            front: 0,
+            menus: Vec::new(),
+            pending_surface: None,
             look: None,
             zones: Vec::new(),
             visible: true,
@@ -264,6 +267,41 @@ impl MenuBar {
         }
         name.clone_into(&mut self.app_name);
         self.refresh(gfx)
+    }
+
+    /// The window in front changed: its menus show after the app's name.
+    pub fn set_front_window(&mut self, gfx: &Gfx, hwnd: isize) -> Result<()> {
+        if self.front == hwnd {
+            return Ok(());
+        }
+        self.front = hwnd;
+        let menus = if self.widgets.app_menus {
+            crate::app_menus::titles(hwnd)
+        } else {
+            Vec::new()
+        };
+        if menus == self.menus {
+            return Ok(());
+        }
+        self.menus = menus;
+        self.refresh(gfx)
+    }
+
+    /// The name of the app in front.
+    #[must_use]
+    pub fn app_name(&self) -> &str {
+        &self.app_name
+    }
+
+    /// The window whose menus show.
+    #[must_use]
+    pub fn front_window(&self) -> isize {
+        self.front
+    }
+
+    /// A panel a click asked for, taken once.
+    pub fn take_surface(&mut self) -> Option<crate::surfaces::Surface> {
+        self.pending_surface.take()
     }
 
     /// Hidden while an app is full screen.
@@ -615,6 +653,13 @@ impl MenuBar {
     pub fn set_widgets(&mut self, gfx: &Gfx, widgets: MenuBarWidgets) -> Result<()> {
         if self.widgets == widgets {
             return Ok(());
+        }
+        if self.widgets.app_menus != widgets.app_menus {
+            self.menus = if widgets.app_menus {
+                crate::app_menus::titles(self.front)
+            } else {
+                Vec::new()
+            };
         }
         self.widgets = widgets;
         self.refresh(gfx)

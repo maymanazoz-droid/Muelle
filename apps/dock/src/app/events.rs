@@ -131,6 +131,17 @@ pub(super) fn with_app_value<T: Default>(
 pub fn menu_bar_clicked(x: f32, y: f32) {
     with_app_then("barra superior", |app| {
         if let Some(bar) = &mut app.menubar {
+            if let Some((action, anchor)) = bar.bar_menu_at(x, y) {
+                bar.dismiss_island(&app.gfx)?;
+                return Ok(Some(Outside::BarMenu {
+                    gfx: app.gfx.clone(),
+                    action,
+                    anchor,
+                    front: bar.front_window(),
+                    app_name: bar.app_name().to_owned(),
+                    windows: app.windows.iter().map(|window| window.hwnd).collect(),
+                }));
+            }
             if let Some(anchor) = bar.input_switcher_anchor(x, y) {
                 bar.dismiss_island(&app.gfx)?;
                 return Ok(Some(Outside::InputMenu {
@@ -140,6 +151,9 @@ pub fn menu_bar_clicked(x: f32, y: f32) {
                 }));
             }
             bar.click(&app.gfx, x, y)?;
+            if let Some(surface) = bar.take_surface() {
+                return Ok(Some(Outside::Surface(surface)));
+            }
         }
         Ok(None)
     });
@@ -188,6 +202,17 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
                         bar.progress_tick(&gfx)?;
                     }
                     if !seek && !volume {
+                        if let Some((action, anchor)) = bar.bar_menu_at(x, y) {
+                            bar.dismiss_island(&gfx)?;
+                            return Ok(Some(Outside::BarMenu {
+                                gfx: gfx.clone(),
+                                action,
+                                anchor,
+                                front: bar.front_window(),
+                                app_name: bar.app_name().to_owned(),
+                                windows: Vec::new(),
+                            }));
+                        }
                         if let Some(anchor) = bar.input_switcher_anchor(x, y) {
                             bar.dismiss_island(&gfx)?;
                             return Ok(Some(Outside::InputMenu {
@@ -197,6 +222,9 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
                             }));
                         }
                         bar.click(&gfx, x, y)?;
+                        if let Some(surface) = bar.take_surface() {
+                            return Ok(Some(Outside::Surface(surface)));
+                        }
                     }
                 }
                 MirrorEvent::CaptureLost => {

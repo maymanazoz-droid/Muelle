@@ -181,6 +181,13 @@ impl Theme {
             }
             (Material::LiquidGlass, false) => pick(rgba(22, 28, 38, 136), rgba(30, 36, 46, 255)),
         };
+        // macOS lets the wallpaper's color through its bar: a light, neutral
+        // veil over the blur instead of a dense navy one.
+        let tint = match (crate::tokens::macos_style() && look.glass, look.light) {
+            (true, true) => rgba(246, 246, 248, 96),
+            (true, false) => rgba(30, 30, 32, 84),
+            (false, _) => tint,
+        };
         Self {
             tint,
             ..Self::new(look)

@@ -411,6 +411,15 @@ pub(crate) enum Outside {
     OpenStart,
     /// One of Muelle's own surfaces: Launchpad, Control Center, Spotlight…
     Surface(crate::surfaces::Surface),
+    /// The menu bar's logo menu or one of the front app's menus.
+    BarMenu {
+        gfx: Gfx,
+        action: crate::menubar::Action,
+        anchor: windows::Win32::Foundation::POINT,
+        front: isize,
+        app_name: String,
+        windows: Vec<isize>,
+    },
     Activate(Vec<isize>),
     Minimize(Vec<isize>),
     EndTask(PreparedEndTask),

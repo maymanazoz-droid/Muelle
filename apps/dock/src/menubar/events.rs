@@ -27,6 +27,8 @@ use crate::{
     usage::{self, ActiveProviders, Monitor as UsageMonitor, Snapshot},
 };
 
+use crate::surfaces::Surface;
+
 use super::{
     Action, CLOCK_TIMER, HEIGHT, Island, IslandAction, Look, MONITOR_EVERY_MS, MONITOR_FIRST_MS,
     MONITOR_TIMER, MenuBar, NETWORK_TIMER, OFFLINE_GRACE, Status, TRACK_GAP, TRACK_GAP_TIMER,
@@ -293,6 +295,23 @@ impl MenuBar {
                 }
             }
             Some(Action::AccessoryIndicator) => {}
+            // Opened by the app from `bar_menu_at`, outside its borrow.
+            Some(Action::Logo | Action::AppMenu(_)) => {}
+            Some(Action::QuickSettings) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::ControlCenter(point(anchor)));
+            }
+            Some(Action::Power) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::Battery(point(anchor)));
+            }
+            Some(Action::Network) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::Network(point(anchor)));
+            }
+            Some(Action::Clock) if self.widgets.calendar && self.clock_target.is_none() => {
+                self.pending_surface = Some(Surface::Calendar(point(anchor)));
+            }
+            Some(Action::Search) if self.widgets.spotlight => {
+                self.pending_surface = Some(Surface::Spotlight);
+            }
             Some(Action::QuickSettings) => launcher::open_quick_settings(),
             Some(Action::Notifications) => launcher::open_notifications(),
             Some(Action::Clock) => match &self.clock_target {
@@ -330,6 +349,28 @@ impl MenuBar {
             None => {}
         }
         Ok(())
+    }
+
+    /// The logo or an app menu title under `(x, y)`, and where its menu
+    /// hangs: under the title's left edge, as macOS menus do.
+    pub fn bar_menu_at(&self, x: f32, y: f32) -> Option<(Action, POINT)> {
+        if y < 0.0 || y >= (self.bounds.bottom - self.bounds.top) as f32 {
+            return None;
+        }
+        self.zones
+            .iter()
+            .find(|(left, right, action)| {
+                x >= *left && x < *right && matches!(action, Action::Logo | Action::AppMenu(_))
+            })
+            .map(|(left, _, action)| {
+                (
+                    *action,
+                    POINT {
+                        x: self.bounds.left + (*left).max(0.0) as i32,
+                        y: self.bounds.bottom,
+                    },
+                )
+            })
     }
 
     pub fn input_switcher_anchor(&self, x: f32, y: f32) -> Option<POINT> {
@@ -406,6 +447,7 @@ impl MenuBar {
             light: appearance.light,
             glass: appearance.glass,
             app_name: self.app_name.clone(),
+            menus: self.menus.clone(),
             dim_app: !self.mirrors.is_empty()
                 && self
                     .active_display
@@ -751,4 +793,8 @@ pub(super) fn track_gap_left(gone_for: Duration) -> Option<Duration> {
     TRACK_GAP
         .checked_sub(gone_for)
         .filter(|left| !left.is_zero())
+}
+
+fn point((x, y): (i32, i32)) -> POINT {
+    POINT { x, y }
 }

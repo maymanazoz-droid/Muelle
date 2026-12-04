@@ -11,9 +11,15 @@ use crate::{
     sheet::{self, Placement},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Surface {
     Launchpad,
+    Spotlight,
+    /// Panels hanging under a menu bar item, at this point.
+    ControlCenter(POINT),
+    Battery(POINT),
+    Network(POINT),
+    Calendar(POINT),
 }
 
 fn cursor() -> POINT {
@@ -43,6 +49,27 @@ pub fn show(surface: Surface) {
                 Placement::FullScreen(cursor()),
                 appearance::current(),
             )
+        }
+        // Not drawn yet: Windows' own flyouts stand in.
+        Surface::Spotlight => {
+            muelle_shell::launcher::open_search();
+            Ok(())
+        }
+        Surface::ControlCenter(_) => {
+            muelle_shell::launcher::open_quick_settings();
+            Ok(())
+        }
+        Surface::Battery(_) => {
+            muelle_shell::launcher::open_power_settings();
+            Ok(())
+        }
+        Surface::Network(_) => {
+            muelle_shell::launcher::open_network_list();
+            Ok(())
+        }
+        Surface::Calendar(_) => {
+            muelle_shell::launcher::open_notifications();
+            Ok(())
         }
     };
     if let Err(error) = result {

@@ -42,18 +42,22 @@ use windows::{
         Graphics::{
             Direct2D::{
                 Common::{
-                    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT,
-                    D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+                    D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED,
+                    D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
+                    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
                     D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
                 },
-                D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
-                D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
-                D2D1_COLOR_SPACE_SRGB, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
+                D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_OPTIONS_NONE,
+                D2D1_BITMAP_PROPERTIES1, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_CAP_STYLE_ROUND,
+                D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB,
+                D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
                 D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE,
                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-                D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT,
-                D2D1CreateDevice, ID2D1Device, ID2D1DeviceContext, ID2D1Multithread,
+                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_LINE_JOIN_ROUND,
+                D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PRIMITIVE_BLEND_COPY,
+                D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1CreateDevice, ID2D1Device, ID2D1DeviceContext,
+                ID2D1Multithread, ID2D1PathGeometry,
             },
             Direct3D::D3D_DRIVER_TYPE_WARP,
             Direct3D11::{
@@ -137,6 +141,24 @@ const WHITE: D2D1_COLOR_F = D2D1_COLOR_F {
 pub(crate) mod network_glyph {
     pub const WIFI: [char; 4] = ['\u{E872}', '\u{E873}', '\u{E874}', '\u{E701}'];
     pub const WIFI_FULL: char = '\u{E701}';
+}
+
+/// A symbol the menu bar draws itself (see `Gfx::symbol_brush`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbol {
+    /// Bars 0-3; not connected draws every arc faint.
+    Wifi {
+        bars: u8,
+        connected: bool,
+    },
+    /// Level 0-3.
+    Speaker {
+        level: u8,
+        muted: bool,
+    },
+    Search,
+    /// The menu bar's first item, which opens the system menu.
+    Logo,
 }
 
 pub struct LabelBrush {
@@ -1497,6 +1519,233 @@ impl Gfx {
                         },
                         &ink,
                     );
+                }
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width,
+            height,
+        })
+    }
+
+    /// The menu bar's own symbols, drawn as strokes in the bar's ink, in the
+    /// spirit of macOS' symbol icons (our own drawings, no Apple artwork).
+    pub fn symbol_brush(&self, symbol: Symbol, scale: f32, ink: Ink) -> Result<LabelBrush> {
+        let (width, height) = match symbol {
+            Symbol::Wifi { .. } => ((18.0 * scale).round(), (14.0 * scale).round()),
+            Symbol::Speaker { .. } => ((20.0 * scale).round(), (14.0 * scale).round()),
+            Symbol::Search => ((15.0 * scale).round(), (15.0 * scale).round()),
+            Symbol::Logo => ((16.0 * scale).round(), (16.0 * scale).round()),
+        };
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            let stroke = (1.6 * scale).max(1.0);
+            // SAFETY: Brushes, stroke styles and geometries live for the
+            // drawing calls below.
+            unsafe {
+                let factory = dc.GetFactory()?;
+                let solid = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                let mut faint_color = ink.color();
+                faint_color.a *= 0.3;
+                let faint = dc.CreateSolidColorBrush(&faint_color, None)?;
+                let round = factory.CreateStrokeStyle(
+                    &D2D1_STROKE_STYLE_PROPERTIES {
+                        startCap: D2D1_CAP_STYLE_ROUND,
+                        endCap: D2D1_CAP_STYLE_ROUND,
+                        dashCap: D2D1_CAP_STYLE_ROUND,
+                        lineJoin: D2D1_LINE_JOIN_ROUND,
+                        miterLimit: 10.0,
+                        dashStyle: D2D1_DASH_STYLE_SOLID,
+                        dashOffset: 0.0,
+                    },
+                    None,
+                )?;
+                // An arc around `center` from `from` to `to` (radians,
+                // clockwise on screen).
+                let arc = |center: Vector2,
+                           radius: f32,
+                           from: f32,
+                           to: f32|
+                 -> Result<ID2D1PathGeometry> {
+                    let path = factory.CreatePathGeometry()?;
+                    let sink = path.Open()?;
+                    let at = |angle: f32| Vector2 {
+                        X: center.X + radius * angle.cos(),
+                        Y: center.Y + radius * angle.sin(),
+                    };
+                    sink.BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: at(to),
+                        size: D2D_SIZE_F {
+                            width: radius,
+                            height: radius,
+                        },
+                        rotationAngle: 0.0,
+                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                        arcSize: D2D1_ARC_SIZE_SMALL,
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    sink.Close()?;
+                    Ok(path)
+                };
+                use std::f32::consts::{FRAC_PI_4, PI};
+                match symbol {
+                    Symbol::Wifi { bars, connected } => {
+                        let center = Vector2 {
+                            X: width / 2.0,
+                            Y: height - stroke * 1.2,
+                        };
+                        let step = (height - stroke * 2.0) / 3.0;
+                        for ring in 1..=3_u8 {
+                            let lit = connected && bars >= ring;
+                            let path =
+                                arc(center, step * f32::from(ring), -PI + FRAC_PI_4, -FRAC_PI_4)?;
+                            dc.DrawGeometry(
+                                &path,
+                                if lit { &solid } else { &faint },
+                                stroke,
+                                &round,
+                            );
+                        }
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: center,
+                                radiusX: stroke * 0.95,
+                                radiusY: stroke * 0.95,
+                            },
+                            if connected { &solid } else { &faint },
+                        );
+                    }
+                    Symbol::Speaker { level, muted } => {
+                        let middle = height / 2.0;
+                        let body = factory.CreatePathGeometry()?;
+                        let sink = body.Open()?;
+                        let points = [
+                            (1.0, middle - height * 0.17),
+                            (width * 0.2, middle - height * 0.17),
+                            (width * 0.42, middle - height * 0.4),
+                            (width * 0.42, middle + height * 0.4),
+                            (width * 0.2, middle + height * 0.17),
+                            (1.0, middle + height * 0.17),
+                        ];
+                        let point = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
+                        sink.BeginFigure(point(points[0]), D2D1_FIGURE_BEGIN_FILLED);
+                        for next in &points[1..] {
+                            sink.AddLine(point(*next));
+                        }
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        sink.Close()?;
+                        dc.FillGeometry(&body, &solid, None);
+                        let origin = Vector2 {
+                            X: width * 0.36,
+                            Y: middle,
+                        };
+                        if muted {
+                            let (left, right) = (width * 0.58, width * 0.86);
+                            let (top, bottom) = (middle - height * 0.18, middle + height * 0.18);
+                            dc.DrawLine(
+                                point((left, top)),
+                                point((right, bottom)),
+                                &solid,
+                                stroke,
+                                &round,
+                            );
+                            dc.DrawLine(
+                                point((left, bottom)),
+                                point((right, top)),
+                                &solid,
+                                stroke,
+                                &round,
+                            );
+                        } else {
+                            for wave in 1..=3_u8 {
+                                let path = arc(
+                                    origin,
+                                    width * 0.17 * f32::from(wave) + width * 0.05,
+                                    -FRAC_PI_4 * 1.1,
+                                    FRAC_PI_4 * 1.1,
+                                )?;
+                                let lit = level >= wave;
+                                dc.DrawGeometry(
+                                    &path,
+                                    if lit { &solid } else { &faint },
+                                    stroke,
+                                    &round,
+                                );
+                            }
+                        }
+                    }
+                    Symbol::Search => {
+                        let radius = width * 0.32;
+                        let center = Vector2 {
+                            X: radius + stroke,
+                            Y: radius + stroke,
+                        };
+                        dc.DrawEllipse(
+                            &D2D1_ELLIPSE {
+                                point: center,
+                                radiusX: radius,
+                                radiusY: radius,
+                            },
+                            &solid,
+                            stroke,
+                            &round,
+                        );
+                        let reach = radius * std::f32::consts::FRAC_1_SQRT_2;
+                        dc.DrawLine(
+                            Vector2 {
+                                X: center.X + reach,
+                                Y: center.Y + reach,
+                            },
+                            Vector2 {
+                                X: width - stroke,
+                                Y: height - stroke,
+                            },
+                            &solid,
+                            stroke * 1.2,
+                            &round,
+                        );
+                    }
+                    Symbol::Logo => {
+                        // Muelle's mark: a dock (rounded bar) under three
+                        // app tiles. Neutral, not any company's logo.
+                        let tile = width * 0.22;
+                        let gap = width * 0.08;
+                        let total = 3.0 * tile + 2.0 * gap;
+                        let left = (width - total) / 2.0;
+                        let top = height * 0.2;
+                        for index in 0..3 {
+                            let x = left + index as f32 * (tile + gap);
+                            dc.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: D2D_RECT_F {
+                                        left: x,
+                                        top,
+                                        right: x + tile,
+                                        bottom: top + tile,
+                                    },
+                                    radiusX: tile * 0.3,
+                                    radiusY: tile * 0.3,
+                                },
+                                &solid,
+                            );
+                        }
+                        let bar_top = top + tile + gap;
+                        dc.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F {
+                                    left: width * 0.06,
+                                    top: bar_top,
+                                    right: width * 0.94,
+                                    bottom: bar_top + height * 0.22,
+                                },
+                                radiusX: height * 0.08,
+                                radiusY: height * 0.08,
+                            },
+                            &solid,
+                        );
+                    }
                 }
             }
             Ok(())

@@ -14,15 +14,15 @@ use windows_numerics::{Vector2, Vector3};
 
 use crate::{
     appearance,
-    gfx::{Gfx, Ink, LabelBrush},
+    gfx::{Gfx, Ink, LabelBrush, Symbol},
     media,
     scene::Theme,
 };
 
 use super::{
     Action, HEIGHT, HIT_SLOP, ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit,
-    Look, MONITOR_COLUMN_GAP, MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS,
-    PANEL_SHADOW_MARGIN, SIDE_MARGIN, Span,
+    Look, MENU_GAP, MONITOR_COLUMN_GAP, MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP,
+    PANEL_RADIUS, PANEL_SHADOW_MARGIN, SIDE_MARGIN, Span,
     controls::{volume_popover_layout, volume_span_under},
     glyph,
     island::{
@@ -96,6 +96,14 @@ impl MenuBar {
         self.zones.clear();
         let mut left_end = px(SIDE_MARGIN);
         let slop = px(HIT_SLOP);
+        // The logo that opens the system menu, as the Apple menu does.
+        if look.widgets.logo {
+            let logo = gfx.symbol_brush(Symbol::Logo, scale, ink)?;
+            place(&layers, &logo, left_end)?;
+            self.zones
+                .push((0.0, left_end + logo.width + slop, Action::Logo));
+            left_end += logo.width + px(MENU_GAP);
+        }
         if !look.app_name.is_empty() {
             let name = gfx.text_brush_fitted(
                 &look.app_name,
@@ -105,11 +113,37 @@ impl MenuBar {
                 ink,
                 px(220.0).min(width * 0.22),
             )?;
-            let visual = place(&layers, &name, px(SIDE_MARGIN))?;
+            let visual = place(&layers, &name, left_end)?;
             if look.dim_app {
                 visual.SetOpacity(0.45)?;
             }
+            if look.widgets.app_menus {
+                self.zones.push((
+                    left_end - slop,
+                    left_end + name.width + slop,
+                    Action::AppMenu(0),
+                ));
+            }
             left_end += name.width;
+            // The app's own menus, in regular weight, up to a third of the bar.
+            let limit = width * 0.38;
+            for (index, title) in look.menus.iter().enumerate() {
+                let item = gfx.text_brush_sized(title, scale, 13.0, false, ink)?;
+                let left = left_end + px(MENU_GAP);
+                if left + item.width > limit {
+                    break;
+                }
+                let visual = place(&layers, &item, left)?;
+                if look.dim_app {
+                    visual.SetOpacity(0.45)?;
+                }
+                self.zones.push((
+                    left - px(MENU_GAP) / 2.0,
+                    left + item.width + px(MENU_GAP) / 2.0,
+                    Action::AppMenu(index + 1),
+                ));
+                left_end = left + item.width;
+            }
         }
 
         if let Some(lines) = &look.monitor {
@@ -185,8 +219,11 @@ impl MenuBar {
                 items.push((symbol(&[(glyph, 1.0)])?, action));
             }
         }
-        if status.buttons.search {
-            items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
+        if look.widgets.spotlight || status.buttons.search {
+            items.push((
+                gfx.symbol_brush(Symbol::Search, scale, ink)?,
+                Action::Search,
+            ));
         }
         if status.bluetooth_on {
             items.push((symbol(&[(glyph::BLUETOOTH, 1.0)])?, Action::Bluetooth));
@@ -194,6 +231,21 @@ impl MenuBar {
         // The control center already opens all of quick settings: the network
         // icon goes straight to the list of networks (issue #55).
         match status.network {
+            Network::Wifi { bars, has_internet }
+                if crate::tokens::macos_style() && has_internet =>
+            {
+                items.push((
+                    gfx.symbol_brush(
+                        Symbol::Wifi {
+                            bars: bars.min(3),
+                            connected: true,
+                        },
+                        scale,
+                        ink,
+                    )?,
+                    Action::Network,
+                ));
+            }
             Network::Wifi { bars, has_internet } => {
                 items.push((
                     gfx.wifi_brush(bars, has_internet, scale, ink)?,
@@ -210,7 +262,21 @@ impl MenuBar {
                 items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
             }
         }
-        if let Some(volume) = status.volume {
+        if let Some(volume) = status.volume
+            && crate::tokens::macos_style()
+        {
+            items.push((
+                gfx.symbol_brush(
+                    Symbol::Speaker {
+                        level: volume.level.min(3),
+                        muted: volume.muted,
+                    },
+                    scale,
+                    ink,
+                )?,
+                Action::Sound,
+            ));
+        } else if let Some(volume) = status.volume {
             let speaker = if volume.muted {
                 glyph::MUTE
             } else {
@@ -262,11 +328,14 @@ impl MenuBar {
         }
         // The notification area (antivirus, OneDrive, apps in the background)
         // lives only in the hidden taskbar; this arrow opens its flyout.
-        items.push((symbol(&[(glyph::HIDDEN_ICONS, 1.0)])?, Action::HiddenIcons));
-        if status.buttons.task_view {
+        let windows_buttons = look.widgets.windows_buttons;
+        if windows_buttons {
+            items.push((symbol(&[(glyph::HIDDEN_ICONS, 1.0)])?, Action::HiddenIcons));
+        }
+        if windows_buttons && status.buttons.task_view {
             items.push((symbol(&[(glyph::TASK_VIEW, 1.0)])?, Action::TaskView));
         }
-        if status.buttons.widgets {
+        if windows_buttons && status.buttons.widgets {
             items.push((symbol(&[(glyph::WIDGETS, 1.0)])?, Action::Widgets));
         }
         let mut speaker = None;

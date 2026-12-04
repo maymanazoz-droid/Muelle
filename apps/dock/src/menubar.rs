@@ -78,6 +78,8 @@ use paint::usage_row_height;
 const HEIGHT: f32 = 28.0;
 const SIDE_MARGIN: f32 = 14.0;
 const ITEM_GAP: f32 = 16.0;
+/// Between the app's menu titles, as on macOS.
+const MENU_GAP: f32 = 18.0;
 /// Extra clickable room around an item.
 const HIT_SLOP: f32 = 7.0;
 
@@ -156,7 +158,6 @@ pub(crate) mod glyph {
     pub const AIRPLANE: char = '\u{E709}';
     pub const VOLUME: [char; 4] = ['\u{E992}', '\u{E993}', '\u{E994}', '\u{E995}'];
     pub const MUTE: char = '\u{E74F}';
-    pub const SEARCH: char = '\u{E721}';
     pub const TASK_VIEW: char = '\u{E7C4}';
     pub const WIDGETS: char = '\u{F246}';
     /// The taskbar's "show hidden icons" arrow.
@@ -171,7 +172,7 @@ pub(crate) mod glyph {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action {
+pub(crate) enum Action {
     AccessoryIndicator,
     QuickSettings,
     Notifications,
@@ -193,6 +194,11 @@ enum Action {
     Bluetooth,
     /// The system monitor: Task Manager, which lists what uses each.
     SystemMonitor,
+    /// The logo: the system menu.
+    Logo,
+    /// The front app's menu at this index (0 is the app's own menu, under
+    /// its name).
+    AppMenu(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +208,18 @@ pub struct MenuBarWidgets {
     pub notifications: bool,
     /// CPU, memory and network speed (`Config::menu_bar_system_monitor`).
     pub system_monitor: bool,
+    /// The logo at the left that opens the system menu.
+    pub logo: bool,
+    /// The front app's menus after its name.
+    pub app_menus: bool,
+    /// Task View, Widgets and the hidden-icons arrow.
+    pub windows_buttons: bool,
+    /// Battery, network and Control Center open Muelle's panels.
+    pub own_panels: bool,
+    /// The clock opens the calendar panel.
+    pub calendar: bool,
+    /// A search icon that opens Spotlight.
+    pub spotlight: bool,
 }
 
 impl Default for MenuBarWidgets {
@@ -210,6 +228,12 @@ impl Default for MenuBarWidgets {
             island_style: IslandStyle::Notch,
             notifications: false,
             system_monitor: false,
+            logo: true,
+            app_menus: true,
+            windows_buttons: false,
+            own_panels: true,
+            calendar: true,
+            spotlight: true,
         }
     }
 }
@@ -242,6 +266,8 @@ struct Look {
     /// See `system::transparency_enabled`.
     glass: bool,
     app_name: String,
+    /// The titles of the front app's menus, after its name.
+    menus: Vec<String>,
     /// The app in front is on another display: its name shows dimmed here,
     /// as macOS does on the menu bars of the other displays.
     dim_app: bool,
@@ -547,6 +573,12 @@ pub struct MenuBar {
     surface: ContainerVisual,
     appbar: Option<AppBar>,
     app_name: String,
+    /// The window in front, whose menus the bar shows.
+    front: isize,
+    /// Titles of its menus (see `app_menus::titles`).
+    menus: Vec<String>,
+    /// A surface a click asked for, opened by the app outside its borrow.
+    pending_surface: Option<crate::surfaces::Surface>,
     look: Option<Look>,
     tray: Option<tray::Watch>,
     tray_registry: Option<RegistryWatch>,

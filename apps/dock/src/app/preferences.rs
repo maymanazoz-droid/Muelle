@@ -359,6 +359,12 @@ impl App {
             island_style: self.config.menu_bar_island_style,
             notifications: self.config.menu_bar_notifications,
             system_monitor: self.config.menu_bar_system_monitor,
+            logo: self.config.menu_bar_logo_menu,
+            app_menus: self.config.menu_bar_app_menus,
+            windows_buttons: self.config.menu_bar_windows_buttons,
+            own_panels: self.config.control_center,
+            calendar: self.config.clock_calendar,
+            spotlight: self.config.spotlight,
         };
         if !self.config.menu_bar {
             self.menubar = None;
@@ -453,6 +459,7 @@ impl App {
         match &mut self.menubar {
             Some(bar) => {
                 bar.set_app_name(&self.gfx, name)?;
+                bar.set_front_window(&self.gfx, front)?;
                 bar.set_active_display(&self.gfx, display)
             }
             None => Ok(()),
