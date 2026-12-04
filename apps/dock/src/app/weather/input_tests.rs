@@ -73,6 +73,8 @@ fn mount(app: &mut App, edge: DockEdge) -> Result<(POINT, POINT)> {
     let icon_point = point(first_icon.x + first_icon.width / 2.0, layout.height / 2.0);
     app.stage = Some(Stage {
         key: StageKey {
+            launchpad: true,
+            macos_style: true,
             edge_gap: 8,
             screen,
             edge,

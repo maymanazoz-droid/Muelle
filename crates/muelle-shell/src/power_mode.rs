@@ -56,8 +56,10 @@ pub fn get() -> Option<PowerMode> {
     // the signature Windows has shipped since Windows 10 1709.
     unsafe {
         let library = LoadLibraryW(w!("powrprof.dll")).ok()?;
-        let get: GetOverlay =
-            std::mem::transmute(GetProcAddress(library, s!("PowerGetEffectiveOverlayScheme"))?);
+        let get: GetOverlay = std::mem::transmute(GetProcAddress(
+            library,
+            s!("PowerGetEffectiveOverlayScheme"),
+        )?);
         let mut guid = GUID::zeroed();
         (get(&mut guid) == 0).then(|| PowerMode::from_guid(guid))
     }

@@ -88,8 +88,14 @@ pub fn titles(hwnd: isize) -> Vec<String> {
     }
 }
 
+/// A row of a menu: its label, what it does, whether it is checked and
+/// whether it can be chosen.
+type Entry = (String, Option<Command>, bool, bool);
+/// Builds one of the generic menus for the front app's name.
+type GenericMenu = fn(&str) -> Vec<(String, Option<Command>)>;
+
 /// The generic menus after the app's own, as most Mac apps have them.
-const GENERIC: [(&str, fn(&str) -> Vec<(String, Option<Command>)>); 5] = [
+const GENERIC: [(&str, GenericMenu); 5] = [
     ("File", file_menu),
     ("Edit", edit_menu),
     ("View", view_menu),
@@ -167,7 +173,7 @@ pub fn clean_title(text: &str) -> String {
 
 /// The items of the real menu at `index`, refreshed by the app first.
 /// Submenus show as a titled section of their items.
-fn real_items(hwnd: isize, index: usize) -> Option<Vec<(String, Option<Command>, bool, bool)>> {
+fn real_items(hwnd: isize, index: usize) -> Option<Vec<Entry>> {
     let bar = real_menu(hwnd)?;
     let top: Vec<ReadItem> = (0..item_count(bar))
         .filter_map(|position| read_item(bar, position))
@@ -337,6 +343,7 @@ fn logo_menu() -> Vec<(String, Option<Command>)> {
 
 /// Shows the menu of the logo or of the front app under the bar, and does
 /// what is chosen. Runs a modal loop: call outside the app borrow.
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     gfx: &Gfx,
     owner: HWND,
@@ -348,7 +355,7 @@ pub fn show(
     windows: &[isize],
 ) {
     let app = if app_name.is_empty() { "App" } else { app_name };
-    let entries: Vec<(String, Option<Command>, bool, bool)> = match action {
+    let entries: Vec<Entry> = match action {
         Action::Logo => plain(logo_menu()),
         Action::AppMenu(0) => plain(app_menu(app)),
         Action::AppMenu(index) => match real_items(front, index - 1) {
@@ -391,7 +398,7 @@ pub fn show(
     }
 }
 
-fn plain(items: Vec<(String, Option<Command>)>) -> Vec<(String, Option<Command>, bool, bool)> {
+fn plain(items: Vec<(String, Option<Command>)>) -> Vec<Entry> {
     items
         .into_iter()
         .map(|(label, command)| {

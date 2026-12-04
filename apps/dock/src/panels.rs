@@ -46,6 +46,7 @@ const NEXT: char = '\u{E76C}';
 /* ------------------------------------------------------------- Kit */
 
 /// Text at `(x, y)` in the panel's ink; returns its width and height.
+#[allow(clippy::too_many_arguments)]
 fn text(
     cx: &Context,
     layers: &VisualCollection,
@@ -70,6 +71,7 @@ fn text(
 }
 
 /// Text vertically centred on `middle`.
+#[allow(clippy::too_many_arguments)]
 fn text_mid(
     cx: &Context,
     layers: &VisualCollection,

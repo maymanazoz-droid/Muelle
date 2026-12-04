@@ -36,9 +36,6 @@ pub mod size {
     pub const PANEL_RADIUS: f32 = 14.0;
     /// Tiles inside Control Center.
     pub const TILE_RADIUS: f32 = 11.0;
-    pub const PANEL_PADDING: f32 = 10.0;
-    /// Menus.
-    pub const MENU_RADIUS: f32 = 7.0;
     /// Launchpad and Spotlight.
     pub const LAUNCHPAD_ICON: f32 = 72.0;
     pub const SPOTLIGHT_WIDTH: f32 = 680.0;
@@ -51,7 +48,6 @@ pub mod font {
     /// Menu bar items and menus.
     pub const BODY: f32 = 13.0;
     pub const SMALL: f32 = 11.0;
-    pub const TITLE: f32 = 15.0;
     /// The Spotlight query.
     pub const SEARCH: f32 = 22.0;
 }
@@ -60,9 +56,7 @@ pub mod font {
 /// a scale from 0.96, eased out, as macOS does.
 pub mod motion {
     pub const PANEL_IN_MS: i64 = 180;
-    pub const PANEL_OUT_MS: i64 = 120;
     pub const PANEL_START_SCALE: f32 = 0.96;
-    pub const LAUNCHPAD_MS: i64 = 260;
 }
 
 pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
@@ -92,16 +86,6 @@ pub fn indicator(light: bool) -> Color {
         rgba(0, 0, 0, 150)
     } else {
         rgba(255, 255, 255, 190)
-    }
-}
-
-/// The text and symbol color on a surface.
-#[must_use]
-pub fn ink(light: bool) -> Color {
-    if light {
-        rgba(0, 0, 0, 220)
-    } else {
-        rgba(255, 255, 255, 235)
     }
 }
 

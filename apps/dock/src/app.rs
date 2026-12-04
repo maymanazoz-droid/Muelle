@@ -877,11 +877,6 @@ pub(crate) fn surface_host() -> Option<(Gfx, HWND)> {
     })
 }
 
-/// The settings the dock runs with now, read outside the app borrow.
-pub(crate) fn current_config() -> Option<Config> {
-    APP.with(|cell| Some(cell.try_borrow().ok()?.as_ref()?.config.clone()))
-}
-
 /// Runs `action` on the app and logs failures; a transient failure must not
 /// terminate the dock.
 pub(crate) fn with_app(what: &str, action: impl FnOnce(&mut App) -> Result<()>) {

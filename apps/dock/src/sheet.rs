@@ -647,11 +647,6 @@ impl Hit {
             ((x - self.x) / self.width).clamp(0.0, 1.0)
         }
     }
-
-    #[must_use]
-    pub fn tuple(&self) -> (f32, f32, f32, f32) {
-        (self.x, self.y, self.width, self.height)
-    }
 }
 
 #[cfg(test)]

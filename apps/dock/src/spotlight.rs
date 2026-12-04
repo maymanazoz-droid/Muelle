@@ -486,7 +486,7 @@ mod tests {
     fn settings_are_found_by_mac_names() {
         let rows = results("wallp", Vec::<&str>::new());
         let wallpaper = SETTINGS.iter().position(|(name, _)| *name == "Wallpaper");
-        assert!(rows.contains(&Row::Setting(wallpaper.unwrap())));
+        assert!(wallpaper.is_some_and(|index| rows.contains(&Row::Setting(index))));
     }
 
     #[test]

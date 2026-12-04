@@ -121,7 +121,12 @@ impl Brightness {
             let class = class?;
             let mut signature = None;
             class
-                .GetMethod(w!("WmiSetBrightness"), 0, &mut signature, std::ptr::null_mut())
+                .GetMethod(
+                    w!("WmiSetBrightness"),
+                    0,
+                    &mut signature,
+                    std::ptr::null_mut(),
+                )
                 .ok()?;
             let parameters = signature?.SpawnInstance(0).ok()?;
             parameters

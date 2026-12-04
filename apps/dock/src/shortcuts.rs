@@ -104,14 +104,15 @@ pub fn sync(window: HWND, config: &Config) {
     let corners_wanted = wants_corners(&config.hot_corners);
     let delay = config.hot_corners.delay_ms.clamp(0, 5_000);
     let running = state.corners.is_some();
-    if running && (!corners_wanted || delay != state.corner_delay) {
-        if let Some((thread, handle)) = state.corners.take() {
-            // SAFETY: Asks the hook thread's loop to end.
-            unsafe {
-                let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
-            }
-            let _ = handle.join();
+    if running
+        && (!corners_wanted || delay != state.corner_delay)
+        && let Some((thread, handle)) = state.corners.take()
+    {
+        // SAFETY: Asks the hook thread's loop to end.
+        unsafe {
+            let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
         }
+        let _ = handle.join();
     }
     if corners_wanted && state.corners.is_none() {
         state.corners = start_corners(window, delay);
