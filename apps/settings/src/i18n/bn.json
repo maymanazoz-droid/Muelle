@@ -289,5 +289,7 @@
   "performanceMeasuring": "Measuring…",
   "performanceMemory": "Memory",
   "performanceCpu": "CPU",
-  "performanceNotRunning": "The dock is not running."
+  "performanceNotRunning": "The dock is not running.",
+  "iconPlates": "Icon plates",
+  "iconPlatesHint": "Put icons that are not already tiles on a rounded square, in the Dock and Launchpad."
 }

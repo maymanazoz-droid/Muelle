@@ -314,6 +314,130 @@ impl Gfx {
         })
     }
 
+    /// An app's icon as the dock and Launchpad draw it: on a plate when
+    /// `plates` is on and the icon is not already a tile.
+    #[allow(dead_code)]
+    pub fn app_icon_brush(
+        &self,
+        icon: &IconImage,
+        side: u32,
+        light: bool,
+        plates: bool,
+    ) -> Result<CompositionSurfaceBrush> {
+        if plates && muelle_core::plate::needs_plate(icon.width, icon.height, &icon.bgra) {
+            self.plated_icon_brush(icon, side, light)
+        } else {
+            self.icon_brush(icon, side)
+        }
+    }
+
+    /// `icon` on a macOS plate: a light (or, in dark mode, graphite) rounded
+    /// square the size of the Launchpad button's tile, with a hairline edge
+    /// and the icon centred on it.
+    pub fn plated_icon_brush(
+        &self,
+        icon: &IconImage,
+        side: u32,
+        light: bool,
+    ) -> Result<CompositionSurfaceBrush> {
+        use muelle_core::plate::{INSET, RADIUS};
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let inset = size * 0.08;
+            let tile = D2D_RECT_F {
+                left: inset,
+                top: inset,
+                right: size - inset,
+                bottom: size - inset,
+            };
+            let plate = size - 2.0 * inset;
+            let shape = D2D1_ROUNDED_RECT {
+                rect: tile,
+                radiusX: plate * RADIUS,
+                radiusY: plate * RADIUS,
+            };
+            let (top, bottom, edge) = if light {
+                (
+                    rgb(1.0, 1.0, 1.0, 1.0),
+                    rgb(0.91, 0.91, 0.93, 1.0),
+                    rgb(0.0, 0.0, 0.0, 0.12),
+                )
+            } else {
+                (
+                    rgb(0.30, 0.30, 0.32, 1.0),
+                    rgb(0.19, 0.19, 0.21, 1.0),
+                    rgb(1.0, 1.0, 1.0, 0.14),
+                )
+            };
+            let stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: top,
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: bottom,
+                },
+            ];
+            // SAFETY: Brushes live for the duration of the drawing calls.
+            unsafe {
+                let collection = dc.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                    D2D1_EXTEND_MODE_CLAMP,
+                    D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+                )?;
+                let gradient = dc.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.top,
+                        },
+                        endPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.bottom,
+                        },
+                    },
+                    None,
+                    &collection,
+                )?;
+                dc.FillRoundedRectangle(&shape, &gradient);
+                let hairline = dc.CreateSolidColorBrush(&edge, None)?;
+                let half = 0.5;
+                dc.DrawRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: D2D_RECT_F {
+                            left: tile.left + half,
+                            top: tile.top + half,
+                            right: tile.right - half,
+                            bottom: tile.bottom - half,
+                        },
+                        radiusX: plate * RADIUS - half,
+                        radiusY: plate * RADIUS - half,
+                    },
+                    &hairline,
+                    1.0,
+                    None,
+                );
+            }
+            let glyph = plate * INSET;
+            let start = (size - glyph) / 2.0;
+            draw_image_in(
+                dc,
+                icon,
+                D2D_RECT_F {
+                    left: start,
+                    top: start,
+                    right: start + glyph,
+                    bottom: start + glyph,
+                },
+                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            )
+        })
+    }
+
     /// A surface holding `image` at its own size, to be shared by many brushes.
     pub fn image_surface(&self, image: &IconImage) -> Result<CompositionDrawingSurface> {
         self.draw_surface(image.width, image.height, |dc| {

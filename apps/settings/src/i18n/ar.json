@@ -289,5 +289,7 @@
   "performanceMeasuring": "جارٍ القياس…",
   "performanceMemory": "الذاكرة",
   "performanceCpu": "المعالج",
-  "performanceNotRunning": "الـ Dock لا يعمل."
+  "performanceNotRunning": "الـ Dock لا يعمل.",
+  "iconPlates": "لوحات الأيقونات",
+  "iconPlatesHint": "تضع الأيقونات غير المربعة على مربع بزوايا مستديرة في الـ Dock وLaunchpad."
 }

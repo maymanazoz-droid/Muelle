@@ -233,7 +233,12 @@ impl Sheet for Launchpad {
             let id = self.apps[index].id.clone();
             let name = self.apps[index].name.clone();
             if let Some(icon) = self.icon(&id, icon_side as u32)
-                && let Ok(brush) = cx.gfx.icon_brush(&icon, icon_side as u32)
+                && let Ok(brush) = cx.gfx.app_icon_brush(
+                    &icon,
+                    icon_side as u32,
+                    cx.look.light,
+                    crate::tokens::icon_plates(),
+                )
             {
                 sheet::place(
                     cx,

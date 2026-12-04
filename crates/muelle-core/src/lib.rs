@@ -10,6 +10,7 @@ pub mod genie;
 pub mod hotkey;
 pub mod layout;
 pub mod magnify;
+pub mod plate;
 pub mod preview;
 pub mod processes;
 pub mod roster;

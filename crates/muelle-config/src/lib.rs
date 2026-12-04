@@ -183,6 +183,9 @@ pub struct Config {
     /// The dock's first button shows a Launchpad icon and opens Muelle's
     /// Launchpad; off, it is the Windows logo and opens Start.
     pub launchpad: bool,
+    /// Icons that are not already tiles sit on a light rounded square, as
+    /// macOS shows them since Big Sur, in the dock and in Launchpad.
+    pub icon_plates: bool,
     /// The menu bar starts with a logo that opens a system menu (About this
     /// PC, Settings, Sleep, Restart, Shut Down, Lock).
     pub menu_bar_logo_menu: bool,
@@ -633,6 +636,7 @@ impl Default for Config {
             shortcuts_folder: None,
             macos_style: true,
             launchpad: true,
+            icon_plates: true,
             menu_bar_logo_menu: true,
             menu_bar_app_menus: true,
             menu_bar_windows_buttons: false,
@@ -1196,6 +1200,7 @@ mod tests {
         let patch = serde_json::json!({
             "macosStyle": false,
             "launchpad": false,
+            "iconPlates": false,
             "menuBarLogoMenu": false,
             "menuBarAppMenus": false,
             "menuBarWindowsButtons": true,
@@ -1216,7 +1221,7 @@ mod tests {
             unreachable!("a JSON object literal");
         };
         let saved = update_preferences(&path, patch)?;
-        assert!(!saved.macos_style && !saved.launchpad);
+        assert!(!saved.macos_style && !saved.launchpad && !saved.icon_plates);
         assert!(!saved.menu_bar_logo_menu && !saved.menu_bar_app_menus);
         assert!(saved.menu_bar_windows_buttons);
         assert!(!saved.control_center && !saved.clock_calendar && !saved.spotlight);
@@ -1482,6 +1487,7 @@ mod tests {
         assert!(config.jump_lists);
         // The macOS features arrive on, except the Alt+Tab replacement.
         assert!(config.macos_style && config.launchpad && config.control_center);
+        assert!(config.icon_plates);
         assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
         assert!(!config.menu_bar_windows_buttons);
         assert_eq!(config.spotlight_hotkey, "Alt+Space");

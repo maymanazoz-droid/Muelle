@@ -14,6 +14,7 @@ import type { Texts } from "./i18n";
 export const MACOS_DEFAULTS = {
   macosStyle: true,
   launchpad: true,
+  iconPlates: true,
   menuBarLogoMenu: true,
   menuBarAppMenus: true,
   menuBarWindowsButtons: false,
@@ -104,7 +105,12 @@ function FlagRow({ config, onChange, field, label, hint }: Omit<PageProps, "text
 
 /** macOS proportions, on the Appearance page. */
 export function MacosStyleRow({ config, texts: t, onChange }: PageProps) {
-  return <FlagRow config={config} onChange={onChange} field="macosStyle" label={t.macosStyle} hint={t.macosStyleHint} />;
+  return (
+    <>
+      <FlagRow config={config} onChange={onChange} field="macosStyle" label={t.macosStyle} hint={t.macosStyleHint} />
+      <FlagRow config={config} onChange={onChange} field="iconPlates" label={t.iconPlates} hint={t.iconPlatesHint} />
+    </>
+  );
 }
 
 /** The macOS menu bar's own switches, on the Menu bar page. */

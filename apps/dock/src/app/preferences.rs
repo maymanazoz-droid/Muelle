@@ -200,6 +200,10 @@ impl App {
             // The first button's icon and label change.
             self.assets.remove(super::START_ID);
         }
+        if config.icon_plates != self.config.icon_plates {
+            // Every app icon is drawn again, on a plate or without one.
+            self.assets_for = None;
+        }
         if config.language != self.config.language {
             strings::set_language(config.language);
             // Labels are drawn text: redraw them in the new language.
@@ -208,6 +212,7 @@ impl App {
         // The dock and the menu bar key their looks on it: `refresh` redraws both.
         crate::appearance::set(config.appearance);
         crate::tokens::set_macos_style(config.macos_style);
+        crate::tokens::set_icon_plates(config.icon_plates);
         crate::appearance::set_menu_bar(config.menu_bar_appearance);
         if !config.genie {
             self.restore_transitions();

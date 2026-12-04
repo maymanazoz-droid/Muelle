@@ -149,7 +149,7 @@ impl App {
                     let image = visual.unbadged.as_ref().unwrap_or(&visual.icon);
                     let side = wanted.min(image.width);
                     self.gfx
-                        .icon_brush(image, side)
+                        .app_icon_brush(image, side, light, crate::tokens::icon_plates())
                         .inspect_err(|error| eprintln!("muelle: icono de `{id}`: {error:#}"))
                         .ok()
                 })

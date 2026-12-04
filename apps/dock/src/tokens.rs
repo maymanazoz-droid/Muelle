@@ -18,6 +18,18 @@ pub fn set_macos_style(on: bool) {
     MACOS_STYLE.store(on, Ordering::Relaxed);
 }
 
+static ICON_PLATES: AtomicBool = AtomicBool::new(true);
+
+pub fn set_icon_plates(on: bool) {
+    ICON_PLATES.store(on, Ordering::Relaxed);
+}
+
+/// Whether free-form icons sit on a plate (`Config::icon_plates`).
+#[must_use]
+pub fn icon_plates() -> bool {
+    ICON_PLATES.load(Ordering::Relaxed)
+}
+
 /// Whether surfaces use the macOS proportions below.
 #[must_use]
 pub fn macos_style() -> bool {

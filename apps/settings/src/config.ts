@@ -141,6 +141,8 @@ export interface Config {
   macosStyle?: boolean;
   /** The first dock button opens Launchpad instead of Start. */
   launchpad?: boolean;
+  /** Free-form icons sit on a light rounded square, as on macOS. */
+  iconPlates?: boolean;
   menuBarLogoMenu?: boolean;
   menuBarAppMenus?: boolean;
   /** Task View, Widgets and the hidden-icons arrow in the menu bar. */
