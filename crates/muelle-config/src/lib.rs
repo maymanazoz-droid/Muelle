@@ -118,6 +118,11 @@ pub struct Config {
     /// default: off, nothing is sampled; on, every 2 s only while the bar
     /// is on screen.
     pub menu_bar_system_monitor: bool,
+    /// Which readings the system monitor shows. The GPU and disks are read
+    /// only while shown.
+    pub menu_bar_monitor_items: MonitorItems,
+    /// How the system monitor draws them.
+    pub menu_bar_monitor_style: MonitorStyle,
     /// The menu bar on every display, as macOS draws it, not only on the
     /// primary one. On by default; the other displays show the same bar,
     /// with the app name dimmed where that app is not.
@@ -602,6 +607,8 @@ impl Default for Config {
             menu_bar_island_style: IslandStyle::Notch,
             menu_bar_notifications: false,
             menu_bar_system_monitor: false,
+            menu_bar_monitor_items: MonitorItems::default(),
+            menu_bar_monitor_style: MonitorStyle::default(),
             menu_bar_all_displays: true,
             menu_bar_clock_target: None,
             accessory_battery: false,
@@ -685,6 +692,43 @@ impl Default for HotCorners {
             delay_ms: 250,
         }
     }
+}
+
+/// The readings the menu bar's system monitor shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorItems {
+    pub cpu: bool,
+    pub memory: bool,
+    pub gpu: bool,
+    pub disk: bool,
+    pub network: bool,
+}
+
+impl Default for MonitorItems {
+    fn default() -> Self {
+        Self {
+            cpu: true,
+            memory: true,
+            gpu: false,
+            disk: false,
+            network: true,
+        }
+    }
+}
+
+/// How the system monitor draws its readings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MonitorStyle {
+    /// A graph of the last minute under each share.
+    Graph,
+    /// Name and value, two to a column. Also what an unknown value from a
+    /// newer version reads as.
+    #[default]
+    #[serde(other)]
+    Text,
 }
 
 /// Moves the settings folder from before the app was renamed to Muelle.
@@ -1183,6 +1227,39 @@ mod tests {
         assert_eq!(saved.hot_corners.bottom_right, HotCornerAction::None);
         assert_eq!(saved.hot_corners.delay_ms, 600);
         assert_eq!(load(&path)?, Some(saved));
+        Ok(())
+    }
+
+    #[test]
+    fn monitor_items_default_to_the_old_readings_and_round_trip() -> Result<(), ConfigError> {
+        let defaults = Config::default();
+        assert_eq!(
+            defaults.menu_bar_monitor_items,
+            MonitorItems {
+                cpu: true,
+                memory: true,
+                gpu: false,
+                disk: false,
+                network: true
+            }
+        );
+        assert_eq!(defaults.menu_bar_monitor_style, MonitorStyle::Text);
+        let path = scratch("monitor-items");
+        save(&path, &defaults)?;
+        let patch = serde_json::json!({
+            "menuBarMonitorItems": { "gpu": true, "disk": true, "network": false },
+            "menuBarMonitorStyle": "graph"
+        });
+        let serde_json::Value::Object(patch) = patch else {
+            unreachable!("a JSON object literal");
+        };
+        let saved = update_preferences(&path, patch)?;
+        // Fields missing from the patch's object take their defaults.
+        assert!(saved.menu_bar_monitor_items.cpu && saved.menu_bar_monitor_items.gpu);
+        assert!(saved.menu_bar_monitor_items.disk && !saved.menu_bar_monitor_items.network);
+        assert_eq!(saved.menu_bar_monitor_style, MonitorStyle::Graph);
+        let unknown: MonitorStyle = serde_json::from_str("\"sparkles\"")?;
+        assert_eq!(unknown, MonitorStyle::Text);
         Ok(())
     }
 

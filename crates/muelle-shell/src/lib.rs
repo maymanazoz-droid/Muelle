@@ -23,6 +23,7 @@ pub mod names;
 pub mod pins;
 pub mod power;
 pub mod power_mode;
+pub mod processes;
 pub mod recycle_bin;
 pub mod screen;
 pub mod status;
