@@ -9,9 +9,7 @@ pub type Id = [u8; 16];
 /// ignored.
 #[must_use]
 pub fn ids(blob: &[u8]) -> Vec<Id> {
-    blob.chunks_exact(16)
-        .filter_map(|chunk| Id::try_from(chunk).ok())
-        .collect()
+    blob.as_chunks::<16>().0.to_vec()
 }
 
 /// The current desktop's place among `ids`.
