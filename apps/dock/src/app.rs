@@ -409,6 +409,8 @@ fn window_of(id: &str) -> Option<isize> {
 pub(crate) enum Outside {
     Open(String),
     OpenStart,
+    /// One of Muelle's own surfaces: Launchpad, Control Center, Spotlight…
+    Surface(crate::surfaces::Surface),
     Activate(Vec<isize>),
     Minimize(Vec<isize>),
     EndTask(PreparedEndTask),
@@ -580,6 +582,10 @@ struct StageKey {
     max_scale: f32,
     indicators: bool,
     weather: bool,
+    /// The proportions of `tokens` (`Config::macos_style`).
+    macos_style: bool,
+    /// The first button is Launchpad rather than Start.
+    launchpad: bool,
     entries: Vec<Entry>,
 }
 
@@ -850,6 +856,21 @@ fn place(hwnd: HWND, zone: &RECT, visible: bool) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// The graphics device and the dock's main window, for a surface opened
+/// outside the app borrow (Launchpad, Control Center, Spotlight).
+pub(crate) fn surface_host() -> Option<(Gfx, HWND)> {
+    APP.with(|cell| {
+        let app = cell.try_borrow().ok()?;
+        let gfx = app.as_ref()?.gfx.clone();
+        Some((gfx, lifecycle::main_window()))
+    })
+}
+
+/// The settings the dock runs with now, read outside the app borrow.
+pub(crate) fn current_config() -> Option<Config> {
+    APP.with(|cell| Some(cell.try_borrow().ok()?.as_ref()?.config.clone()))
 }
 
 /// Runs `action` on the app and logs failures; a transient failure must not

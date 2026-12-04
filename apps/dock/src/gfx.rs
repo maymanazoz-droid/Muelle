@@ -1109,6 +1109,100 @@ impl Gfx {
         })
     }
 
+    /// The dock's Launchpad button: a dark rounded tile holding a 3x3 grid of
+    /// colored rounded squares. Our own drawing, not Apple's icon.
+    pub fn launchpad_brush(&self, side: u32) -> Result<CompositionSurfaceBrush> {
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let inset = size * 0.08;
+            let tile = D2D_RECT_F {
+                left: inset,
+                top: inset,
+                right: size - inset,
+                bottom: size - inset,
+            };
+            let radius = (size - 2.0 * inset) * 0.225;
+            let stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgb(0.36, 0.38, 0.44, 1.0),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgb(0.16, 0.17, 0.21, 1.0),
+                },
+            ];
+            const COLORS: [(f32, f32, f32); 9] = [
+                (1.00, 0.36, 0.33),
+                (1.00, 0.62, 0.18),
+                (1.00, 0.84, 0.20),
+                (0.30, 0.82, 0.42),
+                (0.20, 0.78, 0.86),
+                (0.22, 0.52, 1.00),
+                (0.56, 0.40, 1.00),
+                (0.98, 0.38, 0.70),
+                (0.92, 0.93, 0.96),
+            ];
+            // SAFETY: Brushes live for the duration of the drawing calls.
+            unsafe {
+                let collection = dc.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                    D2D1_EXTEND_MODE_CLAMP,
+                    D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+                )?;
+                let gradient = dc.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.top,
+                        },
+                        endPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.bottom,
+                        },
+                    },
+                    None,
+                    &collection,
+                )?;
+                dc.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: tile,
+                        radiusX: radius,
+                        radiusY: radius,
+                    },
+                    &gradient,
+                );
+                let grid = size * 0.52;
+                let gap = (grid * 0.12).max(1.0);
+                let cell = (grid - 2.0 * gap) / 3.0;
+                let origin = (size - grid) / 2.0;
+                for (index, (r, g, b)) in COLORS.into_iter().enumerate() {
+                    let (row, column) = ((index / 3) as f32, (index % 3) as f32);
+                    let left = origin + column * (cell + gap);
+                    let top = origin + row * (cell + gap);
+                    let brush = dc.CreateSolidColorBrush(&rgb(r, g, b, 1.0), None)?;
+                    dc.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left,
+                                top,
+                                right: left + cell,
+                                bottom: top + cell,
+                            },
+                            radiusX: cell * 0.28,
+                            radiusY: cell * 0.28,
+                        },
+                        &brush,
+                    );
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Plain text on a transparent background (menu bar).
     pub fn text_brush(&self, text: &str, scale: f32, bold: bool, ink: Ink) -> Result<LabelBrush> {
         self.text_brush_sized(text, scale, 13.0, bold, ink)

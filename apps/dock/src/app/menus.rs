@@ -40,6 +40,7 @@ pub(super) fn run_outside(outside: Outside) {
         Outside::Open(id) => submit(ShellAction::Open { id }),
         Outside::OpenWeatherSettings => submit(ShellAction::WeatherSettings),
         Outside::OpenStart => launcher::open_start_menu(),
+        Outside::Surface(surface) => crate::surfaces::show(surface),
         Outside::Activate(windows) => launcher::activate(&windows),
         Outside::Minimize(windows) => launcher::minimize(&windows),
         Outside::Reveal(path) => submit(ShellAction::Reveal { path }),
@@ -514,6 +515,9 @@ impl App {
                 save_settings(&self.roster, &self.config);
                 self.refresh()?;
                 None
+            }
+            CMD_OPEN if role == Role::Start && self.config.launchpad => {
+                Some(Outside::Surface(crate::surfaces::Surface::Launchpad))
             }
             CMD_OPEN if role == Role::Start => Some(Outside::OpenStart),
             CMD_OPEN if role == Role::Window => {

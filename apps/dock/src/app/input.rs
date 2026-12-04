@@ -340,6 +340,9 @@ impl App {
                 }
                 None
             }
+            Role::Start if self.config.launchpad => {
+                Some(Outside::Surface(crate::surfaces::Surface::Launchpad))
+            }
             Role::Start => Some(Outside::OpenStart),
             Role::Window => window_of(&id).and_then(|hwnd| self.activating(vec![hwnd])),
             Role::Shortcuts => self.folder_menu(id)?,

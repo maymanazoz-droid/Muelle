@@ -127,8 +127,12 @@ impl App {
                 continue;
             }
             if id == START_ID {
-                let icon = self.gfx.start_brush(wanted).ok();
-                let label = self.gfx.label_brush(text().start, scale, light, edge).ok();
+                let (icon, name) = if self.config.launchpad {
+                    (self.gfx.launchpad_brush(wanted).ok(), "Launchpad")
+                } else {
+                    (self.gfx.start_brush(wanted).ok(), text().start)
+                };
+                let label = self.gfx.label_brush(name, scale, light, edge).ok();
                 self.assets.insert(
                     id.clone(),
                     Asset {
