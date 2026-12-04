@@ -199,14 +199,6 @@ pub struct Config {
     pub spotlight: bool,
     /// Its global shortcut, such as `Alt+Space` or `Ctrl+Space`.
     pub spotlight_hotkey: String,
-    /// Space in File Explorer previews the selected file.
-    pub quick_look: bool,
-    /// Alt+Tab shows large app icons, like Command-Tab on a Mac.
-    pub app_switcher: bool,
-    /// App icons are drawn on a uniform rounded-square plate, like macOS
-    /// icons. PNGs in `%APPDATA%\Muelle\icons\<exe name>.png` replace the
-    /// icon of that app either way.
-    pub icon_plates: bool,
     // Retired switches, whose saved values are ignored: the attention
     // indicator follows Windows' own "Show badges on taskbar apps"; icons
     // always bounce for attention; window previews always have a close
@@ -642,9 +634,6 @@ impl Default for Config {
             hot_corners: HotCorners::default(),
             spotlight: true,
             spotlight_hotkey: "Alt+Space".to_owned(),
-            quick_look: true,
-            app_switcher: false,
-            icon_plates: false,
         }
     }
 }
@@ -1157,6 +1146,47 @@ mod tests {
     }
 
     #[test]
+    fn macos_page_settings_round_trip_through_a_settings_patch() -> Result<(), ConfigError> {
+        let path = scratch("macos-page");
+        save(&path, &Config::default())?;
+        let patch = serde_json::json!({
+            "macosStyle": false,
+            "launchpad": false,
+            "menuBarLogoMenu": false,
+            "menuBarAppMenus": false,
+            "menuBarWindowsButtons": true,
+            "controlCenter": false,
+            "clockCalendar": false,
+            "spotlight": false,
+            "spotlightHotkey": "Ctrl+Space",
+            "hotCorners": {
+                "enabled": true,
+                "topLeft": "launchpad",
+                "topRight": "controlCenter",
+                "bottomLeft": "lockScreen",
+                "bottomRight": "none",
+                "delayMs": 600
+            }
+        });
+        let serde_json::Value::Object(patch) = patch else {
+            unreachable!("a JSON object literal");
+        };
+        let saved = update_preferences(&path, patch)?;
+        assert!(!saved.macos_style && !saved.launchpad);
+        assert!(!saved.menu_bar_logo_menu && !saved.menu_bar_app_menus);
+        assert!(saved.menu_bar_windows_buttons);
+        assert!(!saved.control_center && !saved.clock_calendar && !saved.spotlight);
+        assert_eq!(saved.spotlight_hotkey, "Ctrl+Space");
+        assert_eq!(saved.hot_corners.top_left, HotCornerAction::Launchpad);
+        assert_eq!(saved.hot_corners.top_right, HotCornerAction::ControlCenter);
+        assert_eq!(saved.hot_corners.bottom_left, HotCornerAction::LockScreen);
+        assert_eq!(saved.hot_corners.bottom_right, HotCornerAction::None);
+        assert_eq!(saved.hot_corners.delay_ms, 600);
+        assert_eq!(load(&path)?, Some(saved));
+        Ok(())
+    }
+
+    #[test]
     fn accessory_monitoring_is_opt_in_and_its_preference_round_trips() -> Result<(), ConfigError> {
         let path = scratch("accessory-monitoring");
         assert!(!Config::default().accessory_battery);
@@ -1376,7 +1406,7 @@ mod tests {
         // The macOS features arrive on, except the Alt+Tab replacement.
         assert!(config.macos_style && config.launchpad && config.control_center);
         assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
-        assert!(!config.menu_bar_windows_buttons && !config.app_switcher);
+        assert!(!config.menu_bar_windows_buttons);
         assert_eq!(config.spotlight_hotkey, "Alt+Space");
         assert_eq!(config.hot_corners, HotCorners::default());
     }
