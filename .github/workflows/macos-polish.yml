@@ -1,0 +1,56 @@
+name: macOS polish build
+
+# Builds a test copy of the dock and Settings for every push to the
+# macos-polish branch, so it can be downloaded from the run's artifacts and
+# tried locally without installing anything.
+on:
+  push:
+    branches: [macos-polish]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/settings/pnpm-lock.yaml
+      - uses: Swatinem/rust-cache@v2
+
+      # The settings app embeds its built front end at compile time.
+      - name: Build settings UI
+        working-directory: apps/settings
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - run: cargo fmt --all --check
+      - name: Unit tests (core, config, shell)
+        run: cargo test -p muelle-core -p muelle-config -p muelle-shell
+      - name: Release build
+        run: cargo build --release -p muelle -p muelle-settings
+
+      - name: Size report
+        shell: pwsh
+        run: |
+          $rows = Get-ChildItem target/release/muelle.exe, target/release/muelle-settings.exe |
+            ForEach-Object { "| $($_.Name) | $([math]::Round($_.Length / 1MB, 2)) MB |" }
+          @('| File | Size |', '| --- | --- |') + $rows | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: muelle-macos-polish
+          path: |
+            target/release/muelle.exe
+            target/release/muelle-settings.exe
+          if-no-files-found: error
