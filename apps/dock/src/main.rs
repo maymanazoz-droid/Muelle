@@ -32,6 +32,8 @@ mod menubar;
 mod moments;
 mod multi_window_view;
 mod overlays;
+mod panels;
+mod radios;
 mod recovery;
 mod scene;
 mod sheet;

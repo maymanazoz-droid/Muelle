@@ -32,8 +32,6 @@ pub mod size {
     /// The hairline around glass surfaces, in logical pixels: half a pixel,
     /// at least one physical pixel.
     pub const HAIRLINE: f32 = 0.5;
-    /// The menu bar: 24 px on a Mac without a notch.
-    pub const MENU_BAR_HEIGHT: f32 = 26.0;
     /// Panels hanging from the menu bar (Control Center, calendar).
     pub const PANEL_RADIUS: f32 = 14.0;
     /// Tiles inside Control Center.
@@ -109,6 +107,12 @@ pub fn ink(light: bool) -> Color {
 
 /// macOS blue, used where Windows gives no accent color.
 pub const ACCENT_FALLBACK: Color = rgba(10, 132, 255, 255);
+
+/// The user's Windows accent color, or macOS blue.
+#[must_use]
+pub fn accent() -> Color {
+    muelle_shell::system::accent_color().map_or(ACCENT_FALLBACK, |[r, g, b]| rgba(r, g, b, 255))
+}
 
 /// Hairline separators inside panels and menus.
 #[must_use]

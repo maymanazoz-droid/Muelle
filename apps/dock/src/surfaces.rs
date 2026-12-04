@@ -3,13 +3,32 @@
 //! the Spotlight shortcut. Each runs outside the app borrow (it has a modal
 //! loop) and is destroyed when it closes.
 
+use std::sync::Mutex;
+
 use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
 
 use crate::{
     appearance,
     launchpad::Launchpad,
-    sheet::{self, Placement},
+    panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
+    sheet::{self, Placement, Sheet},
 };
+
+/// A surface to open as soon as the current one has closed: a Control
+/// Center tile that opens its own panel, or a panel that reopens itself at
+/// a new size.
+static NEXT: Mutex<Option<Surface>> = Mutex::new(None);
+
+/// Opens `surface` once the sheet now showing has closed.
+pub fn chain(surface: Surface) {
+    if let Ok(mut next) = NEXT.lock() {
+        *next = Some(surface);
+    }
+}
+
+fn take_next() -> Option<Surface> {
+    NEXT.lock().ok().and_then(|mut next| next.take())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Surface {
@@ -39,40 +58,52 @@ pub fn show(surface: Surface) {
     let Some((gfx, owner)) = crate::app::surface_host() else {
         return;
     };
-    let result = match surface {
+    let mut surface = surface;
+    loop {
+        if let Err(error) = open(&gfx, owner, surface) {
+            muelle_shell::log::line(&format!("superficie {surface:?}: {error:#}"));
+            return;
+        }
+        match take_next() {
+            Some(next) => surface = next,
+            None => return,
+        }
+    }
+}
+
+fn open(
+    gfx: &crate::gfx::Gfx,
+    owner: windows::Win32::Foundation::HWND,
+    surface: Surface,
+) -> anyhow::Result<()> {
+    let look = appearance::current();
+    let mut panel: Box<dyn Sheet> = match surface {
         Surface::Launchpad => {
             let mut launchpad = Launchpad::new();
-            sheet::run(
-                &gfx,
+            return sheet::run(
+                gfx,
                 owner,
                 &mut launchpad,
                 Placement::FullScreen(cursor()),
-                appearance::current(),
-            )
+                look,
+            );
         }
-        // Not drawn yet: Windows' own flyouts stand in.
+        // Not drawn yet: Windows' own search stands in.
         Surface::Spotlight => {
             muelle_shell::launcher::open_search();
-            Ok(())
+            return Ok(());
         }
-        Surface::ControlCenter(_) => {
-            muelle_shell::launcher::open_quick_settings();
-            Ok(())
-        }
-        Surface::Battery(_) => {
-            muelle_shell::launcher::open_power_settings();
-            Ok(())
-        }
-        Surface::Network(_) => {
-            muelle_shell::launcher::open_network_list();
-            Ok(())
-        }
-        Surface::Calendar(_) => {
-            muelle_shell::launcher::open_notifications();
-            Ok(())
-        }
+        Surface::ControlCenter(anchor) => Box::new(ControlCenter::new(anchor)),
+        Surface::Battery(_) => Box::new(BatteryPanel::new()),
+        Surface::Network(anchor) => Box::new(NetworkPanel::new(anchor)),
+        Surface::Calendar(_) => Box::new(CalendarPanel::new()),
     };
-    if let Err(error) = result {
-        muelle_shell::log::line(&format!("superficie {surface:?}: {error:#}"));
-    }
+    let anchor = match surface {
+        Surface::ControlCenter(point)
+        | Surface::Battery(point)
+        | Surface::Network(point)
+        | Surface::Calendar(point) => point,
+        Surface::Launchpad | Surface::Spotlight => cursor(),
+    };
+    sheet::run(gfx, owner, panel.as_mut(), Placement::Below(anchor), look)
 }
