@@ -15,6 +15,7 @@ pub mod plate;
 pub mod preview;
 pub mod processes;
 pub mod roster;
+pub mod safe_mode;
 pub mod search;
 pub mod spring;
 pub mod switcher;

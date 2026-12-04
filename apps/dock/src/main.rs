@@ -4,6 +4,7 @@
 //! - `muelle`                     starts or recovers the dock
 //! - `muelle --quit`              closes the running dock
 //! - `muelle --restore`           restores the Windows taskbar
+//! - `muelle --safe-mode`         starts with every extra off
 //! - `muelle --autostart on|off`  enables or disables startup with Windows
 //! - `muelle --guard <pid>`       internal watchdog process
 //! - `muelle --usage-worker`      internal one-shot quota reader
@@ -37,6 +38,7 @@ mod overlays;
 mod panels;
 mod radios;
 mod recovery;
+mod safe_mode;
 mod scene;
 mod sheet;
 mod shell_work;
@@ -84,8 +86,9 @@ fn main() -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [] => run_dock(false),
-        [recovery::RECOVERED_FLAG] => run_dock(true),
+        [] => run_dock(false, false),
+        [recovery::RECOVERED_FLAG] => run_dock(true, false),
+        [safe_mode::FLAG] => run_dock(false, true),
         ["--quit"] => {
             app::request_quit();
             Ok(())
@@ -113,11 +116,11 @@ fn main() -> Result<()> {
         [accessories::FLAG, visibility] => accessories::worker_main(Some(visibility)),
         [accessories::USB_FLAG] => accessories::usb_worker_main(),
         [shell_work::FLAG] => shell_work::worker_main(),
-        _ => bail!("uso: muelle [--quit | --restore | --autostart on|off]"),
+        _ => bail!("uso: muelle [--quit | --restore | --safe-mode | --autostart on|off]"),
     }
 }
 
-fn run_dock(recovered: bool) -> Result<()> {
+fn run_dock(recovered: bool, safe: bool) -> Result<()> {
     // SAFETY: The static name is valid; the handle is released when the process exits.
     let _single = unsafe { Owned::new(CreateMutexW(None, false, w!("Local\\Muelle.Dock"))?) };
     // SAFETY: Reads the thread's last error immediately after the call.
@@ -127,6 +130,7 @@ fn run_dock(recovered: bool) -> Result<()> {
     }
 
     recovery::configure(recovered);
+    safe_mode::begin(safe);
     let startup = std::time::Instant::now();
     muelle_shell::log::line(&format!(
         "proceso iniciado, versión {}; Windows lo creó hace {} ms",
@@ -142,6 +146,9 @@ fn run_dock(recovered: bool) -> Result<()> {
             "el dock falló tras {} ms desde el inicio del proceso: {error:#}",
             startup.elapsed().as_millis()
         ));
+    }
+    if result.is_ok() {
+        safe_mode::forget();
     }
     taskbar::give_back_on_exit();
     muelle_shell::log::flush();

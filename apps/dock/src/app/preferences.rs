@@ -29,6 +29,10 @@ pub(super) fn explorer_id() -> String {
 /// Saved settings or, on first launch, the defaults with the apps pinned to
 /// the Windows taskbar.
 pub(super) fn load_config() -> Config {
+    crate::safe_mode::effective(load_saved_config())
+}
+
+fn load_saved_config() -> Config {
     let path = muelle_config::default_path();
     match muelle_config::load(&path) {
         Ok(Some(config)) => config,
@@ -163,6 +167,7 @@ impl App {
     }
 
     pub(super) fn apply_saved_config(&mut self, saved: Config) -> Result<()> {
+        let saved = crate::safe_mode::effective(saved);
         // Pinned and recent apps belong to the dock; the settings app only
         // changes the rest.
         let config = Config {

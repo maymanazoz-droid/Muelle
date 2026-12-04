@@ -744,6 +744,39 @@ pub enum MonitorStyle {
     Text,
 }
 
+impl Config {
+    /// The settings for safe mode: the dock, its pins and the menu bar as
+    /// they are, with every optional extra off. Only held in memory: the
+    /// saved settings come back at the next normal start.
+    #[must_use]
+    pub fn safe_mode(self) -> Self {
+        Self {
+            macos_style: false,
+            launchpad: false,
+            icon_plates: false,
+            app_switcher: false,
+            menu_bar_logo_menu: false,
+            menu_bar_app_menus: false,
+            menu_bar_desktops: false,
+            menu_bar_system_monitor: false,
+            menu_bar_music: false,
+            ai_usage: false,
+            accessory_battery: false,
+            weather: false,
+            mascot: false,
+            genie: false,
+            control_center: false,
+            clock_calendar: false,
+            spotlight: false,
+            hot_corners: HotCorners {
+                enabled: false,
+                ..self.hot_corners
+            },
+            ..self
+        }
+    }
+}
+
 /// Moves the settings folder from before the app was renamed to Muelle.
 pub fn migrate_legacy_folder() {
     let roaming = PathBuf::from(env::var_os("APPDATA").unwrap_or_default());
@@ -1200,6 +1233,24 @@ mod tests {
         assert_eq!(saved.pinned, ["browser"]);
         assert_eq!(saved.icon_size, 64);
         Ok(())
+    }
+
+    #[test]
+    fn safe_mode_turns_the_extras_off_and_keeps_the_dock() {
+        let config = Config {
+            pinned: vec!["notepad.exe".into()],
+            menu_bar: true,
+            app_switcher: true,
+            ..Config::default()
+        };
+        let safe = config.clone().safe_mode();
+        assert_eq!(safe.pinned, config.pinned);
+        assert!(safe.menu_bar);
+        assert_eq!(safe.icon_size, config.icon_size);
+        assert!(!safe.macos_style && !safe.launchpad && !safe.spotlight);
+        assert!(!safe.app_switcher && !safe.hot_corners.enabled);
+        assert!(!safe.menu_bar_system_monitor && !safe.menu_bar_app_menus);
+        assert!(!safe.weather && !safe.mascot && !safe.ai_usage);
     }
 
     #[test]
