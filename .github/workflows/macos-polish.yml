@@ -34,8 +34,10 @@ jobs:
           pnpm build
 
       - run: cargo fmt --all --check
-      - name: Unit tests (core, config, shell)
-        run: cargo test -p muelle-core -p muelle-config -p muelle-shell
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Every crate's tests, the dock's included, on Windows itself.
+      - name: Unit tests
+        run: cargo test --workspace
       - name: Release build
         run: cargo build --release -p muelle -p muelle-settings
 
