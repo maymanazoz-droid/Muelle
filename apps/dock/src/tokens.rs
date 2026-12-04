@@ -21,7 +21,27 @@ pub fn set_macos_style(on: bool) {
 /// Whether surfaces use the macOS proportions below.
 #[must_use]
 pub fn macos_style() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_STYLE.with(std::cell::Cell::get) {
+        return on;
+    }
     MACOS_STYLE.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_STYLE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `test` with the macOS style on or off on this thread only, so tests
+/// running side by side do not see each other's choice.
+#[cfg(test)]
+#[allow(dead_code)]
+pub fn with_macos_style<T>(on: bool, test: impl FnOnce() -> T) -> T {
+    let before = TEST_STYLE.with(|style| style.replace(Some(on)));
+    let result = test();
+    TEST_STYLE.with(|style| style.set(before));
+    result
 }
 
 /// Logical pixels unless stated otherwise.
