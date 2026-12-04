@@ -2,10 +2,14 @@
 
 pub mod attention;
 pub mod bounce;
+pub mod calc;
+pub mod calendar;
+pub mod corners;
 pub mod frame;
 pub mod genie;
 pub mod layout;
 pub mod magnify;
 pub mod preview;
 pub mod roster;
+pub mod search;
 pub mod spring;
