@@ -62,6 +62,11 @@ pub enum Action {
         copy: bool,
     },
     EmptyBin,
+    /// The uninstaller of a Launchpad app, or Windows' Installed apps.
+    Uninstall {
+        name: String,
+        program: Option<String>,
+    },
     Unpin {
         id: String,
     },
@@ -126,6 +131,9 @@ impl Action {
                 files::transfer(owner, &paths, &folder, copy)?;
             }
             Self::EmptyBin => recycle_bin::empty(owner),
+            Self::Uninstall { name, program } => {
+                muelle_shell::uninstall::run(&name, program.as_deref());
+            }
             Self::Unpin { id } => {
                 let _ = unpin_from_taskbar(&id);
             }

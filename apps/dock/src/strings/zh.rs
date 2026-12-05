@@ -48,4 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     jump_frequent: "常用",
     jump_recent: "最近使用",
     jump_tasks: "任务",
+    open_file_location: "打开文件所在的位置",
+    hide_from_launchpad: "从启动台隐藏",
+    uninstall: "卸载…",
 };

@@ -33,6 +33,7 @@ pub mod system;
 pub mod taskband;
 pub mod taskbar;
 pub mod tracker;
+pub mod uninstall;
 pub mod updates;
 pub mod watch;
 pub mod wifi;

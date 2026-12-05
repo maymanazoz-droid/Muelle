@@ -48,4 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     folder_unavailable: "Dossier introuvable",
     change_folder: "&Changer de dossier…",
     remove_from_dock: "&Retirer du Dock",
+    open_file_location: "Ouvrir l'&emplacement du fichier",
+    hide_from_launchpad: "&Masquer dans Launchpad",
+    uninstall: "&Désinstaller…",
 };

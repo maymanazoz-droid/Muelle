@@ -223,6 +223,24 @@ static DISMISSED: AtomicBool = AtomicBool::new(false);
 static OPEN: AtomicBool = AtomicBool::new(false);
 /// Asks the open sheet to close (a second click on what opened it).
 static CLOSE_REQUESTED: AtomicBool = AtomicBool::new(false);
+/// A menu the sheet opened is showing: it takes the focus and the mouse,
+/// which must not count as the user leaving the sheet.
+static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// Shows a menu over the sheet in `sheet` (its window): `show` runs the
+/// menu's own loop. The sheet stays while it shows and gets the focus back
+/// afterwards, so Esc closes the menu first and then the sheet.
+pub fn with_menu<R>(sheet: HWND, show: impl FnOnce() -> R) -> R {
+    MENU_OPEN.store(true, Ordering::Relaxed);
+    let chosen = show();
+    MENU_OPEN.store(false, Ordering::Relaxed);
+    DISMISSED.store(false, Ordering::Relaxed);
+    // SAFETY: `sheet` is the live window of the sheet that opened the menu.
+    if !unsafe { activate(sheet) } {
+        muelle_shell::log::line("hoja: no recuperó el foco tras el menú");
+    }
+    chosen
+}
 const FOCUS_TIMER: usize = 1;
 const TICK_TIMER: usize = 2;
 const WAKE_TIMER: usize = 3;
@@ -537,7 +555,7 @@ impl<'a> Host<'a> {
             WM_TIMER if msg.wParam.0 == FOCUS_TIMER => {
                 // SAFETY: Read-only query.
                 let front = unsafe { GetForegroundWindow() };
-                if front != self.hwnd && armed {
+                if front != self.hwnd && armed && !MENU_OPEN.load(Ordering::Relaxed) {
                     Reply::Close
                 } else {
                     Reply::Nothing
@@ -584,6 +602,7 @@ impl<'a> Host<'a> {
     }
 
     fn close(self) {
+        trace(|| "hoja: cerrada".to_owned());
         let _ = self.target.SetRoot(None);
         // SAFETY: Our own window, destroyed once; the owner gets a message so
         // its loop notices, and the previous foreground comes back unless the
@@ -700,14 +719,15 @@ fn create_window() -> Result<HWND> {
 }
 
 unsafe extern "system" fn sheet_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let menu = MENU_OPEN.load(Ordering::Relaxed);
     match msg {
-        WM_ACTIVATE if (w.0 & 0xFFFF) as u32 == WA_INACTIVE => {
+        WM_ACTIVATE if (w.0 & 0xFFFF) as u32 == WA_INACTIVE && !menu => {
             DISMISSED.store(true, Ordering::Relaxed);
         }
-        WM_CAPTURECHANGED if l.0 != 0 && l.0 != hwnd.0 as isize => {
+        WM_CAPTURECHANGED if l.0 != 0 && l.0 != hwnd.0 as isize && !menu => {
             DISMISSED.store(true, Ordering::Relaxed);
         }
-        WM_CANCELMODE => DISMISSED.store(true, Ordering::Relaxed),
+        WM_CANCELMODE if !menu => DISMISSED.store(true, Ordering::Relaxed),
         // Releasing the Alt of Alt+Space over the sheet would start the
         // keyboard menu mode, which swallows what is typed next.
         WM_SYSCOMMAND if (w.0 & 0xFFF0) as u32 == SC_KEYMENU => return LRESULT(0),

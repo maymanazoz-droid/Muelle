@@ -48,4 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     folder_unavailable: "Папка недоступна",
     change_folder: "&Изменить папку…",
     remove_from_dock: "&Убрать из Dock",
+    open_file_location: "Расположение &файла",
+    hide_from_launchpad: "&Скрыть в Launchpad",
+    uninstall: "&Удалить…",
 };

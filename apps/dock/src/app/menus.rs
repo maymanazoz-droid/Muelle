@@ -247,6 +247,28 @@ impl App {
 
     /// Middle click on an app opens another window of it, as on the Windows
     /// taskbar.
+    /// Keep in Dock, or Remove from Dock: from an icon's menu, or from
+    /// Launchpad's.
+    pub(crate) fn toggle_pin(&mut self, id: String) -> Result<Option<Outside>> {
+        // Unpinning here also unpins on the Windows taskbar, as there is
+        // only one taskbar for the user. Pinning cannot go the other way.
+        let on_taskbar = self
+            .config
+            .taskbar_pins
+            .as_ref()
+            .is_some_and(|pins| pins.contains(&id));
+        let unpinning = self.roster.is_pinned(&id);
+        if unpinning {
+            self.roster.unpin(&id);
+            pins::forget_shortcut(&id);
+        } else {
+            self.roster.pin(&id);
+        }
+        save_settings(&self.roster, &self.config);
+        self.refresh()?;
+        Ok((unpinning && on_taskbar).then_some(Outside::UnpinFromTaskbar(id)))
+    }
+
     pub(super) fn on_middle_click(&mut self) -> Result<Option<Outside>> {
         self.close_preview();
         self.close_group_view();
@@ -588,25 +610,7 @@ impl App {
                 }
                 Some(Outside::Open(id))
             }
-            CMD_TOGGLE_PIN => {
-                // Unpinning here also unpins on the Windows taskbar, as there is
-                // only one taskbar for the user. Pinning cannot go the other way.
-                let on_taskbar = self
-                    .config
-                    .taskbar_pins
-                    .as_ref()
-                    .is_some_and(|pins| pins.contains(&id));
-                let unpinning = self.roster.is_pinned(&id);
-                if unpinning {
-                    self.roster.unpin(&id);
-                    pins::forget_shortcut(&id);
-                } else {
-                    self.roster.pin(&id);
-                }
-                save_settings(&self.roster, &self.config);
-                self.refresh()?;
-                (unpinning && on_taskbar).then_some(Outside::UnpinFromTaskbar(id))
-            }
+            CMD_TOGGLE_PIN => self.toggle_pin(id)?,
             CMD_RUN_AS_ADMIN => Some(Outside::OpenAsAdmin(id)),
             CMD_REVEAL => Some(Outside::Reveal(id)),
             CMD_QUIT_APP => {

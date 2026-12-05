@@ -48,4 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     jump_frequent: "ঘন ঘন ব্যবহৃত",
     jump_recent: "সাম্প্রতিক",
     jump_tasks: "কাজ",
+    open_file_location: "ফাইলের অবস্থান খুলুন",
+    hide_from_launchpad: "Launchpad থেকে লুকান",
+    uninstall: "আনইনস্টল…",
 };

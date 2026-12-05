@@ -99,6 +99,11 @@ pub struct Launchpad {
     in_folder: bool,
     /// Apps hidden with a right-click, by id, as saved in the settings.
     hidden: Vec<String>,
+    /// Saved, and the dock told, once Launchpad has closed: a settings
+    /// write or a dock refresh while it shows can take its focus.
+    hidden_changed: bool,
+    /// Dock ids to keep in the dock, or take out, once Launchpad closes.
+    pin_toggles: Vec<String>,
     press: Option<(f32, f32)>,
     dragging: bool,
     swipe: Swipe,
@@ -140,6 +145,8 @@ impl Launchpad {
             other,
             in_folder: false,
             hidden,
+            hidden_changed: false,
+            pin_toggles: Vec::new(),
             press: None,
             dragging: false,
             swipe: Swipe::new(),
@@ -184,14 +191,7 @@ impl Launchpad {
             return Reply::Nothing;
         };
         self.hidden.push(app.id.clone());
-        let patch = serde_json::Map::from_iter([(
-            "launchpadHidden".to_owned(),
-            serde_json::json!(self.hidden),
-        )]);
-        if let Err(error) = muelle_config::update_preferences(&muelle_config::default_path(), patch)
-        {
-            muelle_shell::log::line(&format!("launchpad: ocultar: {error}"));
-        }
+        self.hidden_changed = true;
         self.shown.retain(|&shown| shown != index);
         self.other.remove(&index);
         let page = self.page.min(self.pages() - 1);
@@ -199,6 +199,124 @@ impl Launchpad {
         self.page = page;
         self.place_strip(0.0, false);
         Reply::Redraw
+    }
+
+    /// What waited for Launchpad to close: the hidden apps saved, Keep in
+    /// Dock applied.
+    pub fn finish(self) {
+        if self.hidden_changed {
+            let patch = serde_json::Map::from_iter([(
+                "launchpadHidden".to_owned(),
+                serde_json::json!(self.hidden),
+            )]);
+            if let Err(error) =
+                muelle_config::update_preferences(&muelle_config::default_path(), patch)
+            {
+                muelle_shell::log::line(&format!("launchpad: ocultar: {error}"));
+            }
+        }
+        for id in self.pin_toggles {
+            crate::app::toggle_pin(id);
+        }
+    }
+
+    /// An app's menu, as the dock's: Open, Run as administrator, Open file
+    /// location, Keep in Dock, Hide from Launchpad, Uninstall….
+    fn app_menu(&mut self, cx: &Context, index: usize, x: f32, y: f32) -> Reply {
+        use crate::menu::{self, MenuItem};
+        const OPEN: u32 = 1;
+        const ADMIN: u32 = 2;
+        const LOCATION: u32 = 3;
+        const PIN: u32 = 4;
+        const HIDE: u32 = 5;
+        const UNINSTALL: u32 = 6;
+        let Some(app) = self.apps.get(index).cloned() else {
+            return Reply::Nothing;
+        };
+        let t = crate::strings::text();
+        let program = muelle_shell::apps::program_of(&app.id);
+        let dock_id = program
+            .as_deref()
+            .map_or_else(|| app.id.clone(), muelle_shell::tracker::normalize_id);
+        // A toggle waiting for Launchpad to close counts already.
+        let pinned = crate::app::is_pinned(&dock_id)
+            != (self.pin_toggles.iter().filter(|id| **id == dock_id).count() % 2 == 1);
+        let action = |command, label: &str, enabled: bool| MenuItem::Action {
+            command,
+            label: label.to_owned(),
+            checked: false,
+            enabled,
+            icon: None,
+        };
+        let items = [
+            action(OPEN, t.open, true),
+            action(ADMIN, t.run_as_admin, program.is_some()),
+            action(LOCATION, t.open_file_location, program.is_some()),
+            MenuItem::Separator,
+            action(
+                PIN,
+                if pinned {
+                    t.remove_from_dock
+                } else {
+                    t.keep_in_dock
+                },
+                true,
+            ),
+            action(HIDE, t.hide_from_launchpad, true),
+            MenuItem::Separator,
+            action(UNINSTALL, t.uninstall, true),
+        ];
+        let anchor = windows::Win32::Foundation::POINT {
+            x: cx.screen.left + x as i32,
+            y: cx.screen.top + y as i32,
+        };
+        let owner = HWND(self.window as *mut _);
+        sheet::trace(|| format!("launchpad: menú de {}", app.name));
+        let chosen = sheet::with_menu(owner, || {
+            menu::show(
+                &cx.gfx,
+                owner,
+                &items,
+                anchor,
+                cx.look,
+                menu::Placement::Pointer,
+            )
+        });
+        sheet::trace(|| "launchpad: menú cerrado".to_owned());
+        let shell = |action| {
+            if let Err(error) = crate::shell_work::dispatch(action) {
+                muelle_shell::log::line(&format!("launchpad: {error:#}"));
+                crate::shell_work::notify_not_started();
+            }
+        };
+        match chosen {
+            Some(OPEN) => self.launch(index),
+            Some(ADMIN) => {
+                shell(crate::shell_work::Action::OpenAsAdmin {
+                    id: program.unwrap_or(app.id),
+                });
+                Reply::Close
+            }
+            Some(LOCATION) => {
+                if let Some(path) = program {
+                    shell(crate::shell_work::Action::Reveal { path });
+                }
+                Reply::Close
+            }
+            Some(PIN) => {
+                self.pin_toggles.push(dock_id);
+                Reply::Nothing
+            }
+            Some(HIDE) => self.hide(index),
+            Some(UNINSTALL) => {
+                shell(crate::shell_work::Action::Uninstall {
+                    name: app.name,
+                    program,
+                });
+                Reply::Close
+            }
+            _ => Reply::Nothing,
+        }
     }
 
     fn per_page() -> usize {
@@ -386,6 +504,16 @@ impl Launchpad {
                 continue;
             }
             let app = &self.apps[index];
+            if page == 0 && slot == 0 {
+                // For the surface test, which right-clicks it.
+                sheet::trace(|| {
+                    format!(
+                        "launchpad: primer icono en {},{}",
+                        cx.screen.left + (icon_x + icon_side / 2.0) as i32,
+                        cx.screen.top + (y + icon_side / 2.0) as i32
+                    )
+                });
+            }
             let icon = self.cache.cached(&app.id, icon_side as u32);
             if let Some(visual) = &icon
                 && let Ok(brush) = cx.gfx.app_icon_brush(
@@ -804,9 +932,9 @@ impl Sheet for Launchpad {
         Some(&self.query)
     }
 
-    fn secondary(&mut self, _cx: &Context, x: f32, y: f32) -> Reply {
+    fn secondary(&mut self, cx: &Context, x: f32, y: f32) -> Reply {
         match self.hits().iter().find(|(hit, _)| hit.contains(x, y)) {
-            Some(&(_, index)) if index != FOLDER => self.hide(index),
+            Some(&(_, index)) if index != FOLDER => self.app_menu(cx, index, x, y),
             _ => Reply::Nothing,
         }
     }

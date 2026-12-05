@@ -134,6 +134,8 @@ pub enum Placement {
     Below,
     Right,
     Left,
+    /// From the pointer down and to the right, as a context menu opens.
+    Pointer,
 }
 
 impl Placement {
@@ -145,6 +147,7 @@ impl Placement {
             Self::Below => TPM_CENTERALIGN | TPM_TOPALIGN,
             Self::Right => TPM_LEFTALIGN | TPM_VCENTERALIGN,
             Self::Left => TPM_RIGHTALIGN | TPM_VCENTERALIGN,
+            Self::Pointer => TPM_LEFTALIGN | TPM_TOPALIGN,
         }
     }
 
@@ -156,6 +159,7 @@ impl Placement {
             Self::Below => (anchor.x - w / 2, anchor.y),
             Self::Right => (anchor.x, anchor.y - h / 2),
             Self::Left => (anchor.x - w, anchor.y - h / 2),
+            Self::Pointer => (anchor.x, anchor.y),
         }
     }
 }

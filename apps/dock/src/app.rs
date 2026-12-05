@@ -871,6 +871,21 @@ fn place(hwnd: HWND, zone: &RECT, visible: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether the dock keeps `id`, for a menu opened outside the app borrow.
+pub(crate) fn is_pinned(id: &str) -> bool {
+    APP.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|app| app.as_ref().map(|app| app.roster.is_pinned(id)))
+            .unwrap_or(false)
+    })
+}
+
+/// Keep in Dock or Remove from Dock, from Launchpad once it has closed.
+pub(crate) fn toggle_pin(id: String) {
+    with_app_then("fijar en el dock", |app| app.toggle_pin(id));
+}
+
 /// The graphics device and the dock's main window, for a surface opened
 /// outside the app borrow (Launchpad, Control Center, Spotlight).
 /// Empties the recycle bin in a shell worker, without Windows' question:

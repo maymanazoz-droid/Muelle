@@ -16,6 +16,47 @@ use windows::{
     core::PWSTR,
 };
 
+/// The program a Launchpad entry runs, when it is a program on disk: what
+/// the dock pins, "Open file location" shows and "Run as administrator"
+/// starts. Store apps have none.
+///
+/// Asks the shell about one item; requires COM on the calling thread.
+#[must_use]
+pub fn program_of(id: &str) -> Option<String> {
+    use windows::{
+        Win32::{
+            Storage::EnhancedStorage::PKEY_Link_TargetParsingPath,
+            UI::Shell::{IShellItem2, SHCreateItemFromParsingName, SHGetKnownFolderPath},
+        },
+        core::{GUID, HSTRING},
+    };
+    let target = if let Some(parsing) = id.strip_prefix(crate::tracker::APPS_FOLDER) {
+        // SAFETY: Reads one property of an existing shell item.
+        let linked = unsafe {
+            SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(id), None)
+                .ok()
+                .and_then(|item| item.GetString(&PKEY_Link_TargetParsingPath).ok())
+                .map(|text| take(text))
+                .filter(|text| !text.is_empty())
+        };
+        linked.or_else(|| {
+            // `{known folder}\rest`, as for programs registered without a
+            // shortcut.
+            let (folder, rest) = parsing.strip_prefix('{')?.split_once("}\\")?;
+            let folder = GUID::try_from(folder).ok()?;
+            // SAFETY: Resolves a known folder's path, freed by `take`.
+            let root = unsafe { SHGetKnownFolderPath(&folder, KF_FLAG_DEFAULT, None).ok()? };
+            // SAFETY: Allocated by the shell above.
+            Some(format!("{}\\{rest}", unsafe { take(root) }))
+        })
+    } else if crate::tracker::is_shortcut(id) {
+        crate::pins::link_target(std::path::Path::new(id))
+    } else {
+        Some(id.to_owned())
+    };
+    target.filter(|path| crate::tracker::is_program(path) && std::path::Path::new(path).exists())
+}
+
 /// An app Launchpad shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App {

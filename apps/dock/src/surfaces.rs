@@ -135,13 +135,15 @@ fn open(
     let mut panel: Box<dyn Sheet> = match surface {
         Surface::Launchpad => {
             let mut launchpad = Launchpad::new();
-            return sheet::run(
+            let shown = sheet::run(
                 gfx,
                 owner,
                 &mut launchpad,
                 Placement::FullScreen(cursor()),
                 look,
             );
+            launchpad.finish();
+            return shown;
         }
         Surface::Spotlight => {
             let mut spotlight = Spotlight::new();

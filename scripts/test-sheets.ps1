@@ -5,6 +5,8 @@
 #   to its log when MUELLE_TRACE_SHEETS is set; both must arrive.
 # - paging: the arrow keys turn Launchpad's pages; a page already drawn
 #   must start moving within 20 ms.
+# - Launchpad's menu: a right-click on an app opens its menu without
+#   closing Launchpad; Esc closes the menu, then Launchpad.
 # - shell dialogs: a question owned by the desktop, as Windows' Empty
 #   Recycle Bin question is, and the Empty Trash sheet must not hide the
 #   dock.
@@ -51,6 +53,19 @@ public static class Keys {
 
     public static void Type(string text) {
         foreach (var c in text.ToUpperInvariant()) Tap((ushort)c);
+    }
+
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetrics(int index);
+
+    // A right-click at a point in pixels of the primary display.
+    public static void RightClickAt(int x, int y) {
+        MoveTo(x * 65535 / (GetSystemMetrics(0) - 1), y * 65535 / (GetSystemMetrics(1) - 1));
+        foreach (var flags in new uint[] { 0x0008, 0x0010 }) {
+            var input = new INPUT { type = 0 };
+            input.u.mi.flags = flags;
+            Send(input);
+        }
     }
 
     // Absolute pointer position, 0..65535 across the primary display.
@@ -170,6 +185,32 @@ if ($env:GITHUB_STEP_SUMMARY) {
 if ($after.PrivateMB -gt $first.PrivateMB + 3) { $failures += "private bytes grew $($first.PrivateMB) -> $($after.PrivateMB) MB" }
 if ($after.Handles -gt $first.Handles + 30) { $failures += "handles grew $($first.Handles) -> $($after.Handles)" }
 if ($after.Threads -gt $first.Threads + 2) { $failures += "threads grew $($first.Threads) -> $($after.Threads)" }
+
+# Launchpad's menu: a right-click on an app opens its menu and leaves
+# Launchpad open; Esc closes the menu, a second Esc Launchpad.
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+Open-Launchpad
+$icon = if (Test-Path $log) {
+    Select-String -Path $log -Pattern 'primer icono en (-?\d+),(-?\d+)' | Select-Object -Last 1
+}
+if (-not $icon) {
+    $failures += 'Launchpad did not say where its first icon is'
+} else {
+    $x = [int]$icon.Matches[0].Groups[1].Value
+    $y = [int]$icon.Matches[0].Groups[2].Value
+    [Keys]::RightClickAt($x, $y)
+    Start-Sleep -Milliseconds 800
+    if (-not (Find-Line 'launchpad: menú de')) { $failures += 'right-click did not open the app menu' }
+    if (Find-Line 'hoja: cerrada') { $failures += 'right-click closed Launchpad' }
+    [Keys]::Tap(0x1B)
+    Start-Sleep -Milliseconds 800
+    if (-not (Find-Line 'launchpad: menú cerrado')) { $failures += 'Esc did not close the app menu' }
+    if (Find-Line 'hoja: cerrada') { $failures += 'Esc closed Launchpad along with its menu' }
+    [Keys]::Tap(0x1B)
+    Start-Sleep -Milliseconds 800
+    if (-not (Find-Line 'hoja: cerrada')) { $failures += 'the second Esc did not close Launchpad' }
+}
+Close-Sheet
 
 # Shell dialogs. Windows shows Empty Recycle Bin's question, and a file
 # operation's, without an owner, so it hangs off the desktop window, which
