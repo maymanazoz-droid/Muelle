@@ -54,6 +54,8 @@ const FOLDER: usize = usize::MAX;
 const ICONS_READY: u32 = WM_APP + 70;
 /// Quiet time after a page shows before the next one is drawn ahead.
 const AHEAD_MS: u32 = 120;
+/// How long Launchpad takes to fade away once an app is dragged out of it.
+const LEAVE_MS: u32 = 200;
 /// The list of apps is read again after this long.
 const INDEX_AGE: Duration = Duration::from_secs(300);
 
@@ -105,7 +107,11 @@ pub struct Launchpad {
     /// Dock ids to keep in the dock, or take out, once Launchpad closes.
     pin_toggles: Vec<String>,
     press: Option<(f32, f32)>,
+    /// The app under the press: pulled away, it is dragged to the dock.
+    pressed_app: Option<usize>,
     dragging: bool,
+    /// An app was dragged out: the dock has the drag, Launchpad fades away.
+    leaving: bool,
     swipe: Swipe,
     wake: Option<u32>,
     width: f32,
@@ -148,7 +154,9 @@ impl Launchpad {
             hidden_changed: false,
             pin_toggles: Vec::new(),
             press: None,
+            pressed_app: None,
             dragging: false,
+            leaving: false,
             swipe: Swipe::new(),
             wake: None,
             width: 0.0,
@@ -235,9 +243,7 @@ impl Launchpad {
         };
         let t = crate::strings::text();
         let program = muelle_shell::apps::program_of(&app.id);
-        let dock_id = program
-            .as_deref()
-            .map_or_else(|| app.id.clone(), muelle_shell::tracker::normalize_id);
+        let dock_id = dock_id(&app.id, program.as_deref());
         // A toggle waiting for Launchpad to close counts already.
         let pinned = crate::app::is_pinned(&dock_id)
             != (self.pin_toggles.iter().filter(|id| **id == dock_id).count() % 2 == 1);
@@ -428,6 +434,46 @@ impl Launchpad {
             let _ = self.ensure_page(cx, page);
         }
         self.place_strip(pull, false);
+    }
+
+    /// An app pulled out of the grid: the dock takes the drag over, with
+    /// the app's icon, and Launchpad fades away (macOS lets the desktop
+    /// show, so the icon can be dropped in the dock).
+    fn drag_out(&mut self, cx: &Context, index: usize) -> Reply {
+        let Some(app) = self.apps.get(index) else {
+            return Reply::Nothing;
+        };
+        let program = muelle_shell::apps::program_of(&app.id);
+        let id = dock_id(&app.id, program.as_deref());
+        let (_, _, _, side, _) = Self::grid(cx);
+        let icon = self
+            .cache
+            .cached(&app.id, side as u32)
+            .map(|visual| visual.icon.clone());
+        sheet::trace(|| format!("launchpad: {} sale hacia el dock", app.name));
+        self.press = None;
+        self.pressed_app = None;
+        self.leaving = true;
+        self.wake = Some(LEAVE_MS + 20);
+        crate::app::start_launchpad_drag(id, icon);
+        Reply::Redraw
+    }
+
+    /// Fades everything shown out, from where it is.
+    fn fade_out(cx: &Context, layers: &VisualCollection) -> Result<()> {
+        let c = &cx.gfx.compositor;
+        let fade = c.CreateScalarKeyFrameAnimation()?;
+        fade.SetDuration(TimeSpan {
+            Duration: i64::from(LEAVE_MS) * 10_000,
+        })?;
+        fade.InsertExpressionKeyFrame(0.0, h!("this.StartingValue"))?;
+        fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &sheet::ease(c)?)?;
+        let visuals = layers.First()?;
+        while visuals.HasCurrent()? {
+            visuals.Current()?.StartAnimation(h!("Opacity"), &fade)?;
+            visuals.MoveNext()?;
+        }
+        Ok(())
     }
 
     fn launch(&mut self, index: usize) -> Reply {
@@ -783,21 +829,41 @@ impl Sheet for Launchpad {
                 ));
             }
         }
-        self.wake.get_or_insert(AHEAD_MS);
+        if self.leaving {
+            Self::fade_out(cx, layers)?;
+        } else {
+            self.wake.get_or_insert(AHEAD_MS);
+        }
         Ok(())
     }
 
     fn pointer_down(&mut self, _cx: &Context, x: f32, y: f32) -> Reply {
+        if self.leaving {
+            return Reply::Nothing;
+        }
         self.press = Some((x, y));
+        self.pressed_app = self
+            .hits()
+            .iter()
+            .find(|(hit, index)| *index != FOLDER && hit.contains(x, y))
+            .map(|&(_, index)| index);
         self.dragging = false;
         Reply::Nothing
     }
 
-    fn pointer_move(&mut self, cx: &Context, x: f32, _y: f32, pressed: bool) -> Reply {
-        let Some((from_x, _)) = self.press else {
+    fn pointer_move(&mut self, cx: &Context, x: f32, y: f32, pressed: bool) -> Reply {
+        let Some((from_x, from_y)) = self.press else {
             return Reply::Nothing;
         };
-        if !pressed {
+        if !pressed || self.leaving {
+            return Reply::Nothing;
+        }
+        // An app pressed and pulled leaves for the dock; a press on the
+        // background drags the pages.
+        if let Some(index) = self.pressed_app {
+            if (x - from_x).hypot(y - from_y) >= cx.px(8.0) {
+                return self.drag_out(cx, index);
+            }
             return Reply::Nothing;
         }
         let moved = x - from_x;
@@ -815,6 +881,10 @@ impl Sheet for Launchpad {
     }
 
     fn pointer_up(&mut self, cx: &Context, x: f32, y: f32) -> Reply {
+        self.pressed_app = None;
+        if self.leaving {
+            return Reply::Nothing;
+        }
         let Some((from_x, _)) = self.press.take() else {
             return Reply::Nothing;
         };
@@ -849,6 +919,9 @@ impl Sheet for Launchpad {
     }
 
     fn wake(&mut self, cx: &Context) -> Reply {
+        if self.leaving {
+            return Reply::Close;
+        }
         if self.swipe.active() {
             // The fingers stopped: turn or spring back.
             let by = self.swipe.end(self.has_previous(), self.has_next());
@@ -947,4 +1020,10 @@ impl Sheet for Launchpad {
         self.filter();
         Reply::Redraw
     }
+}
+
+/// The id an app has in the dock: its program when Launchpad knows it (as
+/// the dock tracks running apps), otherwise Launchpad's own id.
+fn dock_id(id: &str, program: Option<&str>) -> String {
+    program.map_or_else(|| id.to_owned(), muelle_shell::tracker::normalize_id)
 }

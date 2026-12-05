@@ -7,6 +7,8 @@
 #   must start moving within 20 ms.
 # - Launchpad's menu: a right-click on an app opens its menu without
 #   closing Launchpad; Esc closes the menu, then Launchpad.
+# - Launchpad to the Dock: an app dragged out of Launchpad and dropped on
+#   the dock is pinned.
 # - shell dialogs: a question owned by the desktop, as Windows' Empty
 #   Recycle Bin question is, and the Empty Trash sheet must not hide the
 #   dock.
@@ -58,14 +60,39 @@ public static class Keys {
     [DllImport("user32.dll")]
     static extern int GetSystemMetrics(int index);
 
+    static void Button(uint flags) {
+        var input = new INPUT { type = 0 };
+        input.u.mi.flags = flags;
+        Send(input);
+    }
+
+    static void Point(int x, int y) {
+        MoveTo(x * 65535 / (GetSystemMetrics(0) - 1), y * 65535 / (GetSystemMetrics(1) - 1));
+    }
+
+    // Presses at one point, moves to another in small steps, and lets go.
+    public static void DragTo(int fromX, int fromY, int toX, int toY) {
+        Point(fromX, fromY);
+        System.Threading.Thread.Sleep(100);
+        Button(0x0002);
+        System.Threading.Thread.Sleep(100);
+        for (int step = 1; step <= 40; step++) {
+            Point(fromX + (toX - fromX) * step / 40, fromY + (toY - fromY) * step / 40);
+            System.Threading.Thread.Sleep(25);
+        }
+        // Let the dock make room under the icon before it is dropped.
+        System.Threading.Thread.Sleep(700);
+        Button(0x0004);
+    }
+
+    public static int Width() { return GetSystemMetrics(0); }
+    public static int Height() { return GetSystemMetrics(1); }
+
     // A right-click at a point in pixels of the primary display.
     public static void RightClickAt(int x, int y) {
-        MoveTo(x * 65535 / (GetSystemMetrics(0) - 1), y * 65535 / (GetSystemMetrics(1) - 1));
-        foreach (var flags in new uint[] { 0x0008, 0x0010 }) {
-            var input = new INPUT { type = 0 };
-            input.u.mi.flags = flags;
-            Send(input);
-        }
+        Point(x, y);
+        Button(0x0008);
+        Button(0x0010);
     }
 
     // Absolute pointer position, 0..65535 across the primary display.
@@ -213,6 +240,37 @@ if (-not $icon) {
     [Keys]::Tap(0x1B)
     Start-Sleep -Milliseconds 800
     if (-not (Find-Line 'hoja: cerrada')) { $failures += 'the second Esc did not close Launchpad' }
+}
+Close-Sheet
+
+# Launchpad to the Dock: an app pressed and pulled out leaves Launchpad,
+# which fades away, and dropped on the dock it is pinned there.
+function Get-Pinned {
+    if (-not (Test-Path $userConfig)) { return @() }
+    $saved = Get-Content -Raw $userConfig | ConvertFrom-Json
+    return @($saved.pinned)
+}
+$pinnedBefore = Get-Pinned
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+Open-Launchpad
+$icon = if (Test-Path $log) {
+    Select-String -Path $log -Pattern 'primer icono en (-?\d+),(-?\d+)' | Select-Object -Last 1
+}
+if (-not $icon) {
+    $failures += 'Launchpad did not say where its first icon is'
+} else {
+    $screenWidth = [Keys]::Width()
+    $screenHeight = [Keys]::Height()
+    [Keys]::DragTo([int]$icon.Matches[0].Groups[1].Value, [int]$icon.Matches[0].Groups[2].Value,
+        [int]($screenWidth / 2), $screenHeight - 36)
+    Start-Sleep -Seconds 2
+    if (-not (Find-Line 'sale hacia el dock')) { $failures += 'pulling an app did not take it out of Launchpad' }
+    if (-not (Find-Line 'dock: arrastre desde launchpad')) { $failures += 'the dock did not take the drag from Launchpad' }
+    if (-not (Find-Line 'hoja: cerrada')) { $failures += 'Launchpad stayed after an app was dragged out' }
+    $pinnedAfter = Get-Pinned
+    if ($pinnedAfter.Count -le $pinnedBefore.Count) {
+        $failures += "the app dropped on the dock was not pinned ($($pinnedBefore.Count) -> $($pinnedAfter.Count))"
+    }
 }
 Close-Sheet
 

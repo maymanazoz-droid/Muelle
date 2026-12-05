@@ -20,8 +20,8 @@ use windows::Win32::{
 };
 
 use super::{
-    App, DRAG_TIMER, DROP_RUN, Dragging, DropAction, HIDE_DELAY_MS, HIDE_TIMER, MERGE_SIDE,
-    Outside, REMOVE_DISTANCE, Role, SPRING_DELAY_MS, SPRING_TIMER,
+    App, DRAG_POLL_MS, DRAG_TIMER, DROP_RUN, Dragging, DropAction, HIDE_DELAY_MS, HIDE_TIMER,
+    MERGE_SIDE, Outside, REMOVE_DISTANCE, Role, SPRING_DELAY_MS, SPRING_TIMER,
     input::{group_is_foreground, primary_button_down},
     preferences::{explorer_id, save_settings},
     window_of,
@@ -50,6 +50,7 @@ impl App {
                     removing: false,
                     merge: None,
                     from_group: false,
+                    from_launchpad: false,
                 });
             }
         }
@@ -68,6 +69,7 @@ impl App {
             ghost.move_to(point);
         }
         let id = drag.id.clone();
+        let from_launchpad = drag.from_launchpad;
         let pinned = self.roster.is_pinned(&id);
         let group = self.roster.is_group(&id);
         // How far the pointer is from the dock, away from the screen edge.
@@ -91,7 +93,7 @@ impl App {
         let explorer = explorer_id();
         let rise = stage.icon * (stage.magnifier.max_scale - 1.0);
         let in_dock = across >= -rise;
-        if !group && in_dock {
+        if !group && in_dock && !drag.from_launchpad {
             drag.merge = self
                 .entries
                 .iter()
@@ -141,7 +143,8 @@ impl App {
             }
             // Moving among open apps keeps the icon unpinned. Explorer still
             // marks the end of the pinned section when it is the only pin.
-            if before.is_none() && self.cursor > pinned_end + stage.gap {
+            // An app from Launchpad is pinned there, after the last pin.
+            if !from_launchpad && before.is_none() && self.cursor > pinned_end + stage.gap {
                 if self.cursor <= running_end + stage.gap
                     && self.roster.move_running_before(&id, running_before)
                 {
@@ -570,11 +573,71 @@ impl App {
         Ok(None)
     }
 
+    /// An app dragged out of Launchpad: the dock's own drag goes on from
+    /// here, with its icon under the pointer. Over the dock it is pinned
+    /// where it would land and the other icons make room; dragged off again
+    /// it comes out; released anywhere else nothing changes.
+    pub(super) fn start_launchpad_drag(
+        &mut self,
+        id: String,
+        icon: Option<muelle_shell::icons::IconImage>,
+    ) -> Result<()> {
+        if self.drag.is_some() || self.stage.is_none() {
+            return Ok(());
+        }
+        let mut point = POINT::default();
+        // SAFETY: Valid output for this query.
+        unsafe { GetCursorPos(&mut point)? };
+        let side = self.stage.as_ref().map_or(48.0, |stage| {
+            (stage.icon * stage.magnifier.max_scale).round()
+        });
+        let light = crate::appearance::current().light;
+        let brush = icon
+            .and_then(|icon| {
+                self.gfx
+                    .app_icon_brush(
+                        &icon,
+                        (side as u32).min(icon.width),
+                        light,
+                        crate::tokens::icon_plates(),
+                    )
+                    .ok()
+            })
+            .or_else(|| self.placeholder.clone());
+        self.ghost = brush.and_then(|brush| {
+            crate::group_view::DragGhost::show(&self.gfx, &brush, side, point)
+                .inspect_err(|error| eprintln!("muelle: icono arrastrado: {error:#}"))
+                .ok()
+        });
+        self.press = None;
+        self.close_preview();
+        // An app already in the dock stays in it, wherever it is released.
+        let kept = self.roster.is_pinned(&id);
+        self.drag = Some(Dragging {
+            id,
+            point,
+            removing: false,
+            merge: None,
+            from_group: kept,
+            from_launchpad: true,
+        });
+        // An auto-hidden dock comes up to take the icon.
+        self.hover_at(point)?;
+        // No capture: Launchpad holds it until it has faded. The poll follows
+        // the pointer and sees the button come up.
+        // SAFETY: Our own timer on our own window.
+        unsafe {
+            SetTimer(Some(self.input), DRAG_TIMER, DRAG_POLL_MS, None);
+        }
+        crate::sheet::trace(|| "dock: arrastre desde launchpad".to_owned());
+        self.drag_to(point)
+    }
+
     /// A drag out of a group starts away from the dock, so no hover ends
     /// with it: the input area shrinks back now, and an auto-hidden dock
     /// goes down.
     pub(super) fn after_group_drag(&mut self, drag: &Dragging) -> Result<()> {
-        if !drag.from_group || self.hovering {
+        if !(drag.from_group || drag.from_launchpad) || self.hovering {
             return Ok(());
         }
         if self.config.hides_automatically() {

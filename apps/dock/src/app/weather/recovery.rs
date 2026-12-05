@@ -197,6 +197,7 @@ mod tests {
                 removing: false,
                 merge: None,
                 from_group,
+                from_launchpad: false,
             });
             assert!(
                 app.weather_visible(),

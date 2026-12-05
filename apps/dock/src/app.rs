@@ -533,6 +533,9 @@ struct Dragging {
     merge: Option<String>,
     /// Dragged out of an open group (see `start_group_drag`).
     from_group: bool,
+    /// Dragged out of Launchpad (see `start_launchpad_drag`): pinned while
+    /// over the dock, never merged into a group.
+    from_launchpad: bool,
 }
 
 /// What dropping the dragged files at a given place would do.
@@ -884,6 +887,14 @@ pub(crate) fn is_pinned(id: &str) -> bool {
 /// Keep in Dock or Remove from Dock, from Launchpad once it has closed.
 pub(crate) fn toggle_pin(id: String) {
     with_app_then("fijar en el dock", |app| app.toggle_pin(id));
+}
+
+/// An app dragged out of Launchpad, which is fading away: the dock takes
+/// the drag over, so it lands among the pinned apps where it is released.
+pub(crate) fn start_launchpad_drag(id: String, icon: Option<muelle_shell::icons::IconImage>) {
+    with_app_then("arrastre desde launchpad", |app| {
+        app.start_launchpad_drag(id, icon).map(|()| None)
+    });
 }
 
 /// The graphics device and the dock's main window, for a surface opened
