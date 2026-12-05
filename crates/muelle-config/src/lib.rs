@@ -1277,6 +1277,59 @@ mod tests {
         folder.join("config.json")
     }
 
+    /// Turns every boolean of a JSON value around, nested ones included.
+    fn flip_booleans(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Bool(flag) => *flag = !*flag,
+            serde_json::Value::Object(fields) => fields.values_mut().for_each(flip_booleans),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn upgrades_and_saves_keep_every_value_the_user_set() -> Result<(), ConfigError> {
+        let path = scratch("keep-values");
+        let _ = fs::create_dir_all(path.parent().unwrap_or(&path));
+        // A file from an older version: every boolean the other way from its
+        // default, and a field this version added left out.
+        let mut old = serde_json::to_value(Config::default())?;
+        flip_booleans(&mut old);
+        if let Some(fields) = old.as_object_mut() {
+            fields.remove("minimizeEffect");
+        }
+        let written = serde_json::to_string_pretty(&old)?;
+        fs::write(&path, &written).map_err(|source| ConfigError::Io {
+            path: path.clone(),
+            source,
+        })?;
+
+        let loaded = load(&path)?.unwrap_or_default();
+        assert!(loaded.show_minimized, "showMinimized must stay as written");
+        let mut expected = serde_json::to_value(&loaded)?;
+        let mut kept = old.clone();
+        if let (Some(kept), Some(read)) = (kept.as_object_mut(), expected.as_object()) {
+            // Only the missing field takes its default.
+            kept.insert("minimizeEffect".to_owned(), read["minimizeEffect"].clone());
+        }
+        assert_eq!(expected, kept, "loading changed a value");
+
+        // The dock rewriting its roster, and a Settings save of one other field.
+        update(&path, |saved| Ok(saved.unwrap_or_default()))?;
+        let saved = update_preferences(
+            &path,
+            serde_json::Map::from_iter([("iconSize".to_owned(), serde_json::json!(50))]),
+        )?;
+        let after = serde_json::to_value(&saved)?;
+        if let Some(fields) = expected.as_object_mut() {
+            fields.insert("iconSize".to_owned(), serde_json::json!(50));
+            // Magnification may not be below the icon.
+            fields.insert("magnifiedSize".to_owned(), after["magnifiedSize"].clone());
+        }
+        assert_eq!(after, expected, "a save changed a value it was not given");
+        let _ = fs::remove_dir_all(path.parent().unwrap_or(&path));
+        Ok(())
+    }
+
     #[test]
     fn load_should_return_none_when_file_is_missing() {
         assert_eq!(load(&scratch("missing")).ok(), Some(None));

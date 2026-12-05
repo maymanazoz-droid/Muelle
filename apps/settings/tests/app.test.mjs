@@ -537,6 +537,25 @@ test("other workspaces are opt-in and save without changing other window prefere
   } finally { unmount(); }
 });
 
+test("opening Settings saves nothing, and a change saves only its own field", async () => {
+  for (const section of ["appearance", "dock", "windows", "menubar", "system"]) {
+    const view = fixture(section, { showMinimized: false, genie: false, minimizeEffect: undefined });
+    const unmount = await view.mount();
+    try {
+      await view.advance(5000);
+      assert.deepEqual(view.calls, [], `${section}: opening saved something`);
+    } finally { unmount(); }
+  }
+  const view = fixture("windows", { showMinimized: false, genie: false });
+  const unmount = await view.mount();
+  try {
+    view.change(texts.en.genie, true);
+    view.fire(32);
+    await settle();
+    assert.deepEqual(view.calls, [{ genie: true }]);
+  } finally { unmount(); }
+});
+
 test("one choice of three pictures preserves legacy modes and saves exclusive choices atomically", async () => {
   const modes = [
     [false, false, "visible"], [true, false, "automatic"],

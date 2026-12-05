@@ -19,7 +19,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $configDir = Join-Path $env:APPDATA 'Muelle'
 $configFile = Join-Path $configDir 'config.json'
-Remove-Item -Force -ErrorAction SilentlyContinue $configFile
+# Run on a real computer, the measurement must not cost the user their settings.
+$backup = "$configFile.before-test"
+if (Test-Path $configFile) { Move-Item -Force $configFile $backup }
 if ($Config) {
     New-Item -ItemType Directory -Force $configDir | Out-Null
     Set-Content -Encoding utf8NoBOM $configFile $Config
@@ -66,6 +68,7 @@ $result = [ordered]@{
 Stop-Process -Id $process.Id -Force
 Start-Sleep -Seconds 2
 Remove-Item -Force -ErrorAction SilentlyContinue $configFile
+if (Test-Path $backup) { Move-Item -Force $backup $configFile }
 $result | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $Json
 $result | Format-List | Out-String | Write-Host
 

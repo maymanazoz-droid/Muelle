@@ -82,7 +82,11 @@ public static class Keys {
 $config = '{"menuBar":false,"spotlight":true,"spotlightHotkey":"Alt+Space"}'
 $configDir = Join-Path $env:APPDATA 'Muelle'
 New-Item -ItemType Directory -Force $configDir | Out-Null
-Set-Content -Encoding utf8NoBOM (Join-Path $configDir 'config.json') $config
+# Run on a real computer, the test must not cost the user their settings.
+$userConfig = Join-Path $configDir 'config.json'
+$backup = "$userConfig.before-test"
+if (Test-Path $userConfig) { Copy-Item -Force $userConfig $backup }
+Set-Content -Encoding utf8NoBOM $userConfig $config
 $log = Join-Path $env:LOCALAPPDATA 'Muelle\muelle.log'
 Remove-Item -Force -ErrorAction SilentlyContinue $log
 
@@ -267,7 +271,8 @@ $process.Refresh()
 $alive = -not $process.HasExited
 if ($alive) { Stop-Process -Id $process.Id -Force }
 Start-Sleep -Seconds 1
-Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $configDir 'config.json')
+Remove-Item -Force -ErrorAction SilentlyContinue $userConfig
+if (Test-Path $backup) { Move-Item -Force $backup $userConfig }
 
 if (Test-Path $log) {
     Write-Host '--- dock log ---'
