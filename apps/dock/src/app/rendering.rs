@@ -191,10 +191,12 @@ impl App {
             auto_hide: self.config.auto_hide,
             smart_hide: self.config.smart_hide,
             icon_size: self.config.icon_size,
-            density: self.config.dock_density,
+            spacing: self.config.dock_spacing(),
             max_scale: self.config.max_scale(),
             indicators: self.config.show_indicators,
             weather: self.config.weather,
+            macos_style: self.config.macos_style,
+            launchpad: self.config.launchpad,
             entries: self.current_entries(),
         };
         if self.stage.as_ref().is_some_and(|stage| stage.key == key) {
@@ -221,7 +223,7 @@ impl App {
 
         let scale = monitor.scale;
         let max_scale = key.max_scale;
-        let (gap, padding) = key.density.spacing();
+        let (gap, padding) = key.spacing;
         let mut metrics = Metrics {
             icon: key.icon_size as f32,
             gap,
@@ -589,6 +591,22 @@ impl App {
                 }
             }
         }
+        // The gulp: the icon a window landed in swells from its base.
+        if let Some((app, at)) = &self.gulp {
+            let factor = muelle_core::genie::gulp(now.duration_since(*at).as_secs_f32());
+            let index = self.entries.iter().position(|entry| {
+                entry.id.as_deref() == Some(app.as_str())
+                    || (entry.role == Role::Group
+                        && entry.members.iter().any(|member| member == app))
+            });
+            if let Some(rect) = index.and_then(|index| state.rects.get_mut(index)) {
+                let (width, height) = (rect.width * factor, rect.height * factor);
+                rect.x -= (width - rect.width) / 2.0;
+                rect.y -= height - rect.height;
+                rect.width = width;
+                rect.height = height;
+            }
+        }
         self.hovered = (self.hovering || self.pointed)
             .then(|| state.icon_at(&stage.layout, self.cursor, stage.gap))
             .flatten();
@@ -644,6 +662,7 @@ impl App {
         });
         let at_rest = self.amount.value == 0.0
             && self.bounces.is_empty()
+            && self.gulp.is_none()
             && self.slide.is_settled()
             && stage.reorder.is_none()
             && drag.is_none();

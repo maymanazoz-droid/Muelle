@@ -13,7 +13,9 @@ use windows::Win32::{
     Foundation::{HWND, POINT, RECT, SYSTEMTIME},
     System::SystemInformation::GetLocalTime,
     UI::{
-        Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
+        Input::KeyboardAndMouse::{
+            GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_MENU,
+        },
         WindowsAndMessaging::{KillTimer, SetTimer},
     },
 };
@@ -26,6 +28,8 @@ use crate::{
     strings, tray,
     usage::{self, ActiveProviders, Monitor as UsageMonitor, Snapshot},
 };
+
+use crate::surfaces::Surface;
 
 use super::{
     Action, CLOCK_TIMER, HEIGHT, Island, IslandAction, Look, MONITOR_EVERY_MS, MONITOR_FIRST_MS,
@@ -47,6 +51,10 @@ impl MenuBar {
         if let Some(watch) = &mut self.search_watch {
             watch.arm();
         }
+        if let Some(watch) = &mut self.desktops_watch {
+            watch.arm();
+        }
+        self.status.desktops = desktop_status();
         // Only reread registry-backed indicators. This event must not trigger
         // network/audio queries, provider scans or accessory discovery.
         self.status.buttons = status::taskbar_buttons();
@@ -154,6 +162,7 @@ impl MenuBar {
             buttons: status::taskbar_buttons(),
             privacy: status::privacy(),
             battery_percentage: status::battery_percentage_enabled(),
+            desktops: desktop_status(),
         };
     }
 
@@ -191,6 +200,27 @@ impl MenuBar {
             self.apply_look(gfx, look)?;
         }
         Ok(())
+    }
+
+    /// The notification icons as the tray worker last saw them.
+    pub fn tray_snapshot(&self) -> tray::Snapshot {
+        self.tray
+            .as_ref()
+            .map_or_else(tray::Snapshot::default, tray::Watch::snapshot)
+    }
+
+    /// An icon's click, or its menu, from the overflow popover.
+    pub fn tray_invoke(&self, id: u64, context: bool) {
+        if let Some(tray) = &self.tray {
+            tray.invoke(id, context);
+        }
+    }
+
+    /// Shows an icon in the menu bar, or moves it to the overflow.
+    pub fn tray_promote(&self, id: u64, promoted: bool) {
+        if let Some(tray) = &self.tray {
+            tray.promote(id, promoted);
+        }
     }
 
     pub fn tray_context(&self, x: f32, y: f32) {
@@ -289,10 +319,38 @@ impl MenuBar {
         match hit.map(|(_, _, action)| *action) {
             Some(Action::TrayIcon(id)) => {
                 if let Some(tray) = &self.tray {
-                    tray.invoke(id, false);
+                    // SAFETY: Reads the key state of this thread's input.
+                    let alt = unsafe { GetKeyState(i32::from(VK_MENU.0)) } < 0;
+                    if alt {
+                        // Alt+click moves it between the bar and the overflow.
+                        let shown = tray.snapshot().icons().iter().any(|icon| icon.id == id);
+                        tray.promote(id, !shown);
+                    } else {
+                        tray.invoke(id, false);
+                    }
                 }
             }
+            Some(Action::TrayOverflow) => {
+                self.pending_surface = Some(Surface::TrayOverflow(point(anchor)));
+            }
             Some(Action::AccessoryIndicator) => {}
+            // Opened by the app from `bar_menu_at`, outside its borrow.
+            Some(Action::Logo | Action::AppMenu(_)) => {}
+            Some(Action::QuickSettings) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::ControlCenter(point(anchor)));
+            }
+            Some(Action::Power) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::Battery(point(anchor)));
+            }
+            Some(Action::Network) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::Network(point(anchor)));
+            }
+            Some(Action::Clock) if self.widgets.calendar && self.clock_target.is_none() => {
+                self.pending_surface = Some(Surface::Calendar(point(anchor)));
+            }
+            Some(Action::Search) if self.widgets.spotlight => {
+                self.pending_surface = Some(Surface::Spotlight);
+            }
             Some(Action::QuickSettings) => launcher::open_quick_settings(),
             Some(Action::Notifications) => launcher::open_notifications(),
             Some(Action::Clock) => match &self.clock_target {
@@ -315,8 +373,14 @@ impl MenuBar {
             Some(Action::TaskView) => launcher::open_task_view(),
             Some(Action::Widgets) => launcher::open_widgets(),
             Some(Action::Bluetooth) => launcher::open_bluetooth(),
+            Some(Action::SystemMonitor) if self.widgets.own_panels => {
+                self.pending_surface = Some(Surface::Monitor(point(anchor)));
+            }
             Some(Action::SystemMonitor) => {
                 let _ = launcher::open("taskmgr.exe");
+            }
+            Some(Action::Desktops) => {
+                self.pending_surface = Some(Surface::Desktops(point(anchor)));
             }
             Some(Action::HiddenIcons) => launcher::toggle_hidden_icons(anchor),
             Some(Action::InputLanguage) => {} // Opened outside the app borrow.
@@ -330,6 +394,28 @@ impl MenuBar {
             None => {}
         }
         Ok(())
+    }
+
+    /// The logo or an app menu title under `(x, y)`, and where its menu
+    /// hangs: under the title's left edge, as macOS menus do.
+    pub fn bar_menu_at(&self, x: f32, y: f32) -> Option<(Action, POINT)> {
+        if y < 0.0 || y >= (self.bounds.bottom - self.bounds.top) as f32 {
+            return None;
+        }
+        self.zones
+            .iter()
+            .find(|(left, right, action)| {
+                x >= *left && x < *right && matches!(action, Action::Logo | Action::AppMenu(_))
+            })
+            .map(|(left, _, action)| {
+                (
+                    *action,
+                    POINT {
+                        x: self.bounds.left + (*left).max(0.0) as i32,
+                        y: self.bounds.bottom,
+                    },
+                )
+            })
     }
 
     pub fn input_switcher_anchor(&self, x: f32, y: f32) -> Option<POINT> {
@@ -406,6 +492,7 @@ impl MenuBar {
             light: appearance.light,
             glass: appearance.glass,
             app_name: self.app_name.clone(),
+            menus: self.menus.clone(),
             dim_app: !self.mirrors.is_empty()
                 && self
                     .active_display
@@ -432,12 +519,17 @@ impl MenuBar {
     /// auto-hidden bar costs nothing (issue #64).
     pub(super) fn sync_monitor(&mut self, shown: bool) {
         // A copy shows the primary bar's readings.
-        let wanted = self.widgets.system_monitor && shown && self.mirror.is_none();
+        let wanted =
+            self.widgets.system_monitor && shown && !self.session_locked && self.mirror.is_none();
         if wanted == self.monitor.is_some() {
             return;
         }
         if wanted {
-            let mut sampler = muelle_shell::monitor::Sampler::default();
+            let mut sampler = muelle_shell::monitor::Sampler::with(muelle_shell::monitor::Extras {
+                gpu: self.widgets.monitor_items.gpu,
+                disk: self.widgets.monitor_items.disk,
+            });
+            super::monitor::clear();
             // Memory reads at once; CPU and network keep their last values
             // until the first sample, half a second later.
             self.monitor_reading.memory = sampler.sample().memory;
@@ -455,12 +547,20 @@ impl MenuBar {
         }
     }
 
+    /// The screen locked or unlocked: nobody sees the monitor while locked.
+    pub fn set_session_locked(&mut self, locked: bool) {
+        self.session_locked = locked;
+        let shown = self.visible && !(self.auto_hide && !self.revealed);
+        self.sync_monitor(shown);
+    }
+
     /// A new sample of the system monitor; redraws if what it shows changed.
     pub fn monitor_tick(&mut self, gfx: &Gfx) -> Result<()> {
         let Some(sampler) = &mut self.monitor else {
             return Ok(());
         };
         self.monitor_reading = sampler.sample();
+        super::monitor::record(&self.monitor_reading);
         // SAFETY: A timer on our own window; after the first sample, the
         // regular interval.
         unsafe {
@@ -473,36 +573,23 @@ impl MenuBar {
         self.apply_look(gfx, look)
     }
 
-    /// CPU and memory, then upload and download, as the bar shows them.
-    pub(super) fn monitor_lines(&self) -> Option<[String; 4]> {
+    /// The monitor's columns as the bar shows them (see `monitor::columns`).
+    pub(super) fn monitor_lines(&self) -> Option<Vec<super::monitor::Column>> {
         if !self.widgets.system_monitor {
             return None;
         }
-        let reading = self.monitor_reading;
         let comma = matches!(
             strings::language(),
             Language::Es | Language::Fr | Language::Pt | Language::Ru
         );
-        let share = |label: &str, value: Option<u8>| {
-            value.map_or_else(|| format!("{label} —"), |value| format!("{label} {value}%"))
-        };
-        let speed = |arrow: char, value: Option<u64>| {
-            value.map_or_else(
-                || format!("{arrow} —"),
-                |value| {
-                    format!(
-                        "{arrow} {}",
-                        muelle_shell::monitor::format_rate(value, comma)
-                    )
-                },
-            )
-        };
-        Some([
-            share("CPU", reading.cpu),
-            share("RAM", reading.memory),
-            speed('↑', reading.up),
-            speed('↓', reading.down),
-        ])
+        let columns = super::monitor::columns(
+            &self.monitor_reading,
+            &self.widgets.monitor_items,
+            self.widgets.monitor_style,
+            comma,
+            super::monitor::history,
+        );
+        (!columns.is_empty()).then_some(columns)
     }
 
     /// Track changes only need to update the contents of the island.
@@ -751,4 +838,18 @@ pub(super) fn track_gap_left(gone_for: Duration) -> Option<Duration> {
     TRACK_GAP
         .checked_sub(gone_for)
         .filter(|left| !left.is_zero())
+}
+
+fn point((x, y): (i32, i32)) -> POINT {
+    POINT { x, y }
+}
+
+/// The current virtual desktop and the count, from the registry.
+fn desktop_status() -> (u8, u8) {
+    muelle_shell::desktops::read().map_or((0, 0), |desktops| {
+        (
+            u8::try_from(desktops.current).unwrap_or(u8::MAX),
+            u8::try_from(desktops.count()).unwrap_or(u8::MAX),
+        )
+    })
 }

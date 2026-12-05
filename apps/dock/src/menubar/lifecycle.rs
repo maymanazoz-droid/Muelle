@@ -140,12 +140,16 @@ impl MenuBar {
             accessory_retry_at: Instant::now() + Duration::from_secs(60),
             monitor: None,
             monitor_reading: muelle_shell::monitor::Reading::default(),
-            monitor_widths: (0.0, [0.0; 2]),
+            session_locked: false,
+            monitor_widths: (0.0, Vec::new()),
             hwnd,
             _target: target,
             surface,
             appbar: AppBar::register(hwnd, APPBAR_CALLBACK),
             app_name: String::new(),
+            front: 0,
+            menus: Vec::new(),
+            pending_surface: None,
             look: None,
             zones: Vec::new(),
             visible: true,
@@ -165,6 +169,7 @@ impl MenuBar {
                 buttons: TaskbarButtons::default(),
                 privacy: Privacy::default(),
                 battery_percentage: false,
+                desktops: (0, 0),
             },
             widgets,
             clock_target: None,
@@ -228,6 +233,9 @@ impl MenuBar {
             search_watch: primary
                 .then(|| status::watch_search_settings(hwnd.0 as isize, REGISTRY_CHANGED))
                 .flatten(),
+            desktops_watch: primary
+                .then(|| muelle_shell::desktops::watch(hwnd.0 as isize, REGISTRY_CHANGED))
+                .flatten(),
             airplane_watch: primary
                 .then(|| status::watch_airplane_mode(hwnd.0 as isize, STATUS_CHANGED))
                 .flatten(),
@@ -264,6 +272,41 @@ impl MenuBar {
         }
         name.clone_into(&mut self.app_name);
         self.refresh(gfx)
+    }
+
+    /// The window in front changed: its menus show after the app's name.
+    pub fn set_front_window(&mut self, gfx: &Gfx, hwnd: isize) -> Result<()> {
+        if self.front == hwnd {
+            return Ok(());
+        }
+        self.front = hwnd;
+        let menus = if self.widgets.app_menus {
+            crate::app_menus::titles(hwnd)
+        } else {
+            Vec::new()
+        };
+        if menus == self.menus {
+            return Ok(());
+        }
+        self.menus = menus;
+        self.refresh(gfx)
+    }
+
+    /// The name of the app in front.
+    #[must_use]
+    pub fn app_name(&self) -> &str {
+        &self.app_name
+    }
+
+    /// The window whose menus show.
+    #[must_use]
+    pub fn front_window(&self) -> isize {
+        self.front
+    }
+
+    /// A panel a click asked for, taken once.
+    pub fn take_surface(&mut self) -> Option<crate::surfaces::Surface> {
+        self.pending_surface.take()
     }
 
     /// Hidden while an app is full screen.
@@ -616,6 +659,21 @@ impl MenuBar {
         if self.widgets == widgets {
             return Ok(());
         }
+        if self.widgets.app_menus != widgets.app_menus {
+            self.menus = if widgets.app_menus {
+                crate::app_menus::titles(self.front)
+            } else {
+                Vec::new()
+            };
+        }
+        let extras = |widgets: &MenuBarWidgets| muelle_shell::monitor::Extras {
+            gpu: widgets.monitor_items.gpu,
+            disk: widgets.monitor_items.disk,
+        };
+        if extras(&self.widgets) != extras(&widgets) && self.monitor.is_some() {
+            // The GPU and disks are opened only while shown.
+            self.monitor = Some(muelle_shell::monitor::Sampler::with(extras(&widgets)));
+        }
         self.widgets = widgets;
         self.refresh(gfx)
     }
@@ -653,6 +711,7 @@ impl Drop for MenuBar {
         self.cancel_progress();
         self.airplane_watch = None;
         self.search_watch = None;
+        self.desktops_watch = None;
         self.settings_watch = None;
         self.privacy_watch = None;
         self.bluetooth = None;

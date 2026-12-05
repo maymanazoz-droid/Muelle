@@ -45,7 +45,7 @@ use std::{
 };
 
 use anyhow::Result;
-use muelle_config::{Config, DockDensity};
+use muelle_config::Config;
 use muelle_core::{
     attention::Attention,
     frame::{DockEdge, Frame as DockFrame},
@@ -104,7 +104,7 @@ pub use events::{
     multi_window_view_release, multi_window_view_scroll, multi_window_view_tick,
 };
 pub(crate) use input::primary_button_down;
-pub use lifecycle::{request_quit, run};
+pub use lifecycle::{request_quit, request_surface, run};
 
 /// These constants are not named in the `windows` crate.
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -409,6 +409,17 @@ fn window_of(id: &str) -> Option<isize> {
 pub(crate) enum Outside {
     Open(String),
     OpenStart,
+    /// One of Muelle's own surfaces: Launchpad, Control Center, Spotlight…
+    Surface(crate::surfaces::Surface),
+    /// The menu bar's logo menu or one of the front app's menus.
+    BarMenu {
+        gfx: Gfx,
+        action: crate::menubar::Action,
+        anchor: windows::Win32::Foundation::POINT,
+        front: isize,
+        app_name: String,
+        windows: Vec<isize>,
+    },
     Activate(Vec<isize>),
     Minimize(Vec<isize>),
     EndTask(PreparedEndTask),
@@ -522,6 +533,9 @@ struct Dragging {
     merge: Option<String>,
     /// Dragged out of an open group (see `start_group_drag`).
     from_group: bool,
+    /// Dragged out of Launchpad (see `start_launchpad_drag`): pinned while
+    /// over the dock, never merged into a group.
+    from_launchpad: bool,
 }
 
 /// What dropping the dragged files at a given place would do.
@@ -576,10 +590,15 @@ struct StageKey {
     auto_hide: bool,
     smart_hide: bool,
     icon_size: u32,
-    density: DockDensity,
+    /// Icon spacing and padding, logical pixels.
+    spacing: (f32, f32),
     max_scale: f32,
     indicators: bool,
     weather: bool,
+    /// The proportions of `tokens` (`Config::macos_style`).
+    macos_style: bool,
+    /// The first button is Launchpad rather than Start.
+    launchpad: bool,
     entries: Vec<Entry>,
 }
 
@@ -767,6 +786,9 @@ pub(crate) struct App {
     pointed: bool,
     pending_drop: Option<Outside>,
     bounces: HashMap<String, Bounce>,
+    /// The app whose icon swallows a window that just minimized into it,
+    /// and when it landed.
+    gulp: Option<(String, Instant)>,
     /// Minimized windows, in the order they were minimized.
     minimized: Vec<isize>,
     thumbnails: Thumbnails,
@@ -850,6 +872,78 @@ fn place(hwnd: HWND, zone: &RECT, visible: bool) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// Whether the dock keeps `id`, for a menu opened outside the app borrow.
+pub(crate) fn is_pinned(id: &str) -> bool {
+    APP.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|app| app.as_ref().map(|app| app.roster.is_pinned(id)))
+            .unwrap_or(false)
+    })
+}
+
+/// The menu bar's notification icons, for the overflow popover.
+pub(crate) fn tray_snapshot() -> Option<crate::tray::Snapshot> {
+    APP.with(|cell| {
+        cell.try_borrow().ok().and_then(|app| {
+            app.as_ref()
+                .and_then(|app| app.menubar.as_ref().map(MenuBar::tray_snapshot))
+        })
+    })
+}
+
+/// A hidden icon's click (`context`: its menu), from the overflow.
+pub(crate) fn tray_invoke(id: u64, context: bool) {
+    with_app("bandeja", |app| {
+        if let Some(bar) = &app.menubar {
+            bar.tray_invoke(id, context);
+        }
+        Ok(())
+    });
+}
+
+/// Shows a notification icon in the menu bar, or moves it to the overflow.
+pub(crate) fn tray_promote(id: u64, promoted: bool) {
+    with_app("bandeja", |app| {
+        if let Some(bar) = &app.menubar {
+            bar.tray_promote(id, promoted);
+        }
+        Ok(())
+    });
+}
+
+/// Keep in Dock or Remove from Dock, from Launchpad once it has closed.
+pub(crate) fn toggle_pin(id: String) {
+    with_app_then("fijar en el dock", |app| app.toggle_pin(id));
+}
+
+/// An app dragged out of Launchpad, which is fading away: the dock takes
+/// the drag over, so it lands among the pinned apps where it is released.
+pub(crate) fn start_launchpad_drag(id: String, icon: Option<muelle_shell::icons::IconImage>) {
+    with_app_then("arrastre desde launchpad", |app| {
+        app.start_launchpad_drag(id, icon).map(|()| None)
+    });
+}
+
+/// The graphics device and the dock's main window, for a surface opened
+/// outside the app borrow (Launchpad, Control Center, Spotlight).
+/// Empties the recycle bin in a shell worker, without Windows' question:
+/// the Empty Trash sheet asked it, or the user chose not to be asked.
+pub(crate) fn empty_trash_now() {
+    if let Err(error) = crate::shell_work::dispatch(crate::shell_work::Action::EmptyBin) {
+        eprintln!("muelle: operación no iniciada: {error:#}");
+        crate::shell_work::notify_not_started();
+    }
+}
+
+pub(crate) fn surface_host() -> Option<(Gfx, HWND)> {
+    APP.with(|cell| {
+        let app = cell.try_borrow().ok()?;
+        let gfx = app.as_ref()?.gfx.clone();
+        Some((gfx, lifecycle::main_window()))
+    })
 }
 
 /// Runs `action` on the app and logs failures; a transient failure must not

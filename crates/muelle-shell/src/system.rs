@@ -347,6 +347,18 @@ pub fn battery() -> Option<Battery> {
         })
 }
 
+/// Seconds of battery left at the current drain, when Windows estimates it
+/// (not while charging).
+#[must_use]
+pub fn battery_seconds_left() -> Option<u32> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is a valid structure the call fills in.
+    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
+    (status.BatteryLifeTime != u32::MAX && status.ACLineStatus != 1)
+        .then_some(status.BatteryLifeTime)
+}
+
 /// Current date and time in the regional format of the user, e.g. "vie 13 nov  19:42".
 #[must_use]
 pub fn clock_text() -> String {

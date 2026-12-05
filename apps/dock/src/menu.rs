@@ -134,6 +134,8 @@ pub enum Placement {
     Below,
     Right,
     Left,
+    /// From the pointer down and to the right, as a context menu opens.
+    Pointer,
 }
 
 impl Placement {
@@ -145,6 +147,7 @@ impl Placement {
             Self::Below => TPM_CENTERALIGN | TPM_TOPALIGN,
             Self::Right => TPM_LEFTALIGN | TPM_VCENTERALIGN,
             Self::Left => TPM_RIGHTALIGN | TPM_VCENTERALIGN,
+            Self::Pointer => TPM_LEFTALIGN | TPM_TOPALIGN,
         }
     }
 
@@ -156,6 +159,7 @@ impl Placement {
             Self::Below => (anchor.x - w / 2, anchor.y),
             Self::Right => (anchor.x, anchor.y - h / 2),
             Self::Left => (anchor.x - w, anchor.y - h / 2),
+            Self::Pointer => (anchor.x, anchor.y),
         }
     }
 }
@@ -209,7 +213,12 @@ pub(crate) fn needs_native_menu() -> bool {
 
 /// Sizes in logical pixels, after the macOS menu.
 const PAD_Y: f32 = 5.0;
-const ROW: f32 = 24.0;
+const ROW: f32 = 22.0;
+/// Room between the longest label and the shortcut column, and the
+/// shortcut's inset from the right edge.
+const SHORTCUT_GAP: f32 = 28.0;
+const SHORTCUT_RIGHT: f32 = 14.0;
+const SHORTCUT_OPACITY: f32 = 0.5;
 const HEADER: f32 = 22.0;
 const HEADER_FONT: f32 = 11.5;
 const HEADER_OPACITY: f32 = 0.55;
@@ -236,6 +245,16 @@ const ARM_DELAY: Duration = Duration::from_millis(300);
 /// without telling (it then could not see clicks elsewhere to close).
 const FOCUS_TIMER: usize = 1;
 const CHECK_MARK: char = '\u{E73E}';
+
+/// A label and the keyboard shortcut after its tab, as Win32 menus write
+/// them (`"&Copy\tCtrl+C"`).
+pub(crate) fn split_shortcut(label: &str) -> (&str, Option<&str>) {
+    match label.split_once('\t') {
+        Some((text, hint)) if !hint.trim().is_empty() => (text, Some(hint.trim())),
+        Some((text, _)) => (text, None),
+        None => (label, None),
+    }
+}
 
 /// Set by the window procedure when the menu loses the focus or the mouse.
 static DISMISSED: AtomicBool = AtomicBool::new(false);
@@ -287,10 +306,14 @@ impl Popup {
         struct Label {
             normal: LabelBrush,
             selected: LabelBrush,
+            /// A keyboard shortcut after a tab (`"Copy\tCtrl+C"`), drawn
+            /// right-aligned and dimmed, as macOS shows ⌘C.
+            shortcut: Option<(LabelBrush, LabelBrush)>,
         }
         let mut labels: Vec<Option<Label>> = Vec::with_capacity(items.len());
         let mut headers: Vec<Option<LabelBrush>> = Vec::with_capacity(items.len());
         let mut text_width: f32 = 0.0;
+        let mut shortcut_width: f32 = 0.0;
         for item in items {
             headers.push(match item {
                 MenuItem::Header(title) => {
@@ -303,11 +326,26 @@ impl Popup {
             labels.push(match item {
                 MenuItem::Separator | MenuItem::Header(_) => None,
                 MenuItem::Action { label, .. } => {
+                    let (label, hint) = split_shortcut(label);
                     let (text, _) = strip_mnemonic(label);
                     let normal = gfx.text_brush_sized(&text, scale, FONT, false, ink)?;
                     let selected = gfx.text_brush_sized(&text, scale, FONT, false, Ink::Light)?;
                     text_width = text_width.max(normal.width);
-                    Some(Label { normal, selected })
+                    let shortcut = match hint {
+                        Some(hint) => {
+                            let normal = gfx.text_brush_sized(hint, scale, FONT, false, ink)?;
+                            let selected =
+                                gfx.text_brush_sized(hint, scale, FONT, false, Ink::Light)?;
+                            shortcut_width = shortcut_width.max(normal.width);
+                            Some((normal, selected))
+                        }
+                        None => None,
+                    };
+                    Some(Label {
+                        normal,
+                        selected,
+                        shortcut,
+                    })
                 }
             });
         }
@@ -316,7 +354,12 @@ impl Popup {
             .iter()
             .any(|item| matches!(item, MenuItem::Action { icon: Some(_), .. }));
         let text_left = px(if has_icons { ICON_TEXT_LEFT } else { TEXT_LEFT });
-        let width = (text_width + text_left + px(TEXT_RIGHT)).max(px(MIN_WIDTH));
+        let shortcut_room = if shortcut_width > 0.0 {
+            shortcut_width + px(SHORTCUT_GAP)
+        } else {
+            0.0
+        };
+        let width = (text_width + shortcut_room + text_left + px(TEXT_RIGHT)).max(px(MIN_WIDTH));
         let mut height = px(PAD_Y) * 2.0;
         for item in items {
             height += px(match item {
@@ -382,6 +425,24 @@ impl Popup {
                     let normal = place(&brushes.normal)?;
                     let selected = place(&brushes.selected)?;
                     selected.SetIsVisible(false)?;
+                    if let Some((hint, hint_selected)) = &brushes.shortcut {
+                        for (visual, brush, opacity) in [
+                            (&normal, hint, SHORTCUT_OPACITY),
+                            (&selected, hint_selected, 1.0),
+                        ] {
+                            let group: ContainerVisual = visual.cast()?;
+                            let sprite = c.CreateSpriteVisual()?;
+                            sprite.SetBrush(&brush.brush)?;
+                            sprite.SetSize(Vector2::new(brush.width, brush.height))?;
+                            sprite.SetOffset(Vector3::new(
+                                (width - px(SHORTCUT_RIGHT) - brush.width).round(),
+                                top + ((row_height - brush.height) / 2.0).round(),
+                                0.0,
+                            ))?;
+                            sprite.SetOpacity(opacity)?;
+                            group.Children()?.InsertAtTop(&sprite)?;
+                        }
+                    }
                     if let Some(icon) = icon {
                         let side = px(ICON);
                         // A white glyph made for a dark taskbar (Edge's tasks)
@@ -427,7 +488,7 @@ impl Popup {
                     rows.push(Row {
                         command: Some(*command),
                         enabled: *enabled,
-                        mnemonic: strip_mnemonic(label).1,
+                        mnemonic: strip_mnemonic(split_shortcut(label).0).1,
                         top,
                         height: row_height,
                         normal: Some(normal),

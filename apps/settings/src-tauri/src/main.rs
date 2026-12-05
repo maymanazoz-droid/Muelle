@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod navigation;
+mod tray_icons;
 mod wallpapers;
 mod weather;
 mod weather_cities;
@@ -56,6 +57,48 @@ fn log_frontend_error(context: String, message: String) {
 #[tauri::command]
 fn default_config() -> Config {
     Config::default()
+}
+
+/// The dock's own use, measured over a second: what Settings' About page
+/// shows so anyone can check that Muelle stays light.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DockPerformance {
+    running: bool,
+    /// Private memory of the dock's processes (the dock and its guard).
+    memory_bytes: u64,
+    /// Share of the whole processor over the second measured.
+    cpu_percent: f32,
+}
+
+#[tauri::command]
+async fn dock_performance() -> DockPerformance {
+    tauri::async_runtime::spawn_blocking(|| {
+        let dock = |processes: Vec<muelle_core::processes::Process>| {
+            processes
+                .into_iter()
+                .filter(|process| process.name.eq_ignore_ascii_case("muelle.exe"))
+                .collect::<Vec<_>>()
+        };
+        let then = dock(muelle_shell::processes::snapshot());
+        let started = std::time::Instant::now();
+        std::thread::sleep(Duration::from_secs(1));
+        let now = dock(muelle_shell::processes::snapshot());
+        let elapsed = u64::try_from(started.elapsed().as_nanos() / 100).unwrap_or(u64::MAX);
+        let used =
+            muelle_core::processes::top(&then, &now, elapsed, muelle_shell::processes::cores(), 1);
+        DockPerformance {
+            running: !now.is_empty(),
+            memory_bytes: now.iter().map(|process| process.memory).sum(),
+            cpu_percent: used.first().map_or(0.0, |program| program.cpu),
+        }
+    })
+    .await
+    .unwrap_or(DockPerformance {
+        running: false,
+        memory_bytes: 0,
+        cpu_percent: 0.0,
+    })
 }
 
 #[tauri::command]
@@ -236,7 +279,7 @@ struct Progress {
     total: Option<u64>,
 }
 
-const RELEASES: &str = "https://github.com/crafter-station/Muelle/releases/";
+const RELEASES: &str = "https://github.com/maymanazoz-droid/Muelle/releases/";
 
 /// The update manifest is not signed (only the installer is), so the only
 /// link it may open is a release page of this repository.
@@ -256,7 +299,7 @@ fn open_release_notes(url: String) -> Result<(), String> {
 #[tauri::command]
 async fn open_repository() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
-        launcher::open("https://github.com/crafter-station/Muelle")
+        launcher::open("https://github.com/maymanazoz-droid/Muelle")
             .map_err(|error| error.to_string())
     })
     .await
@@ -433,6 +476,7 @@ fn main() {
             install_update,
             open_release_notes,
             open_repository,
+            dock_performance,
             weather::locate_weather,
             weather_cities::search_weather_cities,
             weather::cancel_weather_location,
@@ -441,8 +485,11 @@ fn main() {
             wallpaper_preview,
             wallpapers::wallpaper_selection,
             wallpapers::apply_wallpaper,
+            wallpapers::prepare_wallpaper,
             wallpapers::slideshow::wallpaper_slideshow,
-            wallpapers::slideshow::set_wallpaper_slideshow
+            wallpapers::slideshow::set_wallpaper_slideshow,
+            tray_icons::tray_icons,
+            tray_icons::set_tray_shown
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

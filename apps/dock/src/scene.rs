@@ -131,11 +131,18 @@ impl Theme {
             (Material::LiquidGlass, true) => pick(rgba(245, 249, 255, 132), tint),
             (Material::LiquidGlass, false) => pick(rgba(26, 32, 42, 120), tint),
         };
+        // macOS draws a hairline, not a bright glass edge, and no lens.
+        let macos = crate::tokens::macos_style();
+        let (sheen, rim) = if macos {
+            (sheen.min(18), crate::tokens::hairline_rim(light))
+        } else {
+            (sheen, rim)
+        };
         Self {
             light,
             glass,
             tint,
-            lens: material == Material::LiquidGlass && glass,
+            lens: material == Material::LiquidGlass && glass && !macos,
             panel_tint,
             sheen,
             rim,
@@ -149,7 +156,9 @@ impl Theme {
             } else {
                 rgba(0, 0, 0, 96)
             },
-            indicator: if light {
+            indicator: if macos {
+                crate::tokens::indicator(light)
+            } else if light {
                 rgba(0, 0, 0, 170)
             } else {
                 rgba(255, 255, 255, 215)
@@ -171,6 +180,13 @@ impl Theme {
                 pick(rgba(245, 249, 255, 112), rgba(236, 240, 246, 255))
             }
             (Material::LiquidGlass, false) => pick(rgba(22, 28, 38, 136), rgba(30, 36, 46, 255)),
+        };
+        // macOS lets the wallpaper's color through its bar: a light, neutral
+        // veil over the blur instead of a dense navy one.
+        let tint = match (crate::tokens::macos_style() && look.glass, look.light) {
+            (true, true) => rgba(246, 246, 248, 96),
+            (true, false) => rgba(30, 30, 32, 84),
+            (false, _) => tint,
         };
         Self {
             tint,
@@ -1105,7 +1121,13 @@ impl Scene {
             frame,
             ..
         } = *input;
-        let radius = layout.height * 0.36;
+        let macos = crate::tokens::macos_style();
+        let radius = layout.height
+            * if macos {
+                crate::tokens::size::DOCK_RADIUS
+            } else {
+                0.36
+            };
 
         let root = c.CreateContainerVisual()?;
         root.SetRelativeSizeAdjustment(v2(1.0, 1.0))?;
@@ -1123,7 +1145,11 @@ impl Scene {
         shadow_host.SetShadow(&shadow)?;
         layers.InsertAtTop(&shadow_host)?;
 
-        let stroke = scale.max(1.0);
+        let stroke = if macos {
+            (crate::tokens::size::HAIRLINE * scale).max(1.0)
+        } else {
+            scale.max(1.0)
+        };
         let GlassSurface {
             glass,
             outline,

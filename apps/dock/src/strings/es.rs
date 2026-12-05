@@ -48,4 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     folder_unavailable: "Carpeta no disponible",
     change_folder: "&Cambiar de carpeta…",
     remove_from_dock: "&Quitar del Dock",
+    open_file_location: "Abrir &ubicación del archivo",
+    hide_from_launchpad: "&Ocultar en Launchpad",
+    uninstall: "&Desinstalar…",
 };

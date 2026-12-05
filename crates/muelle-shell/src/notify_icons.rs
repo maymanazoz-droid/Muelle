@@ -1,4 +1,9 @@
-//! Read-only identity and icon cache. Never changes Windows' visibility choices.
+//! Windows' notification icon settings (`HKCU\Control Panel\NotifyIconSettings`):
+//! each icon's identity, tooltip and cached picture, and whether it shows on
+//! the taskbar (`IsPromoted`, which Windows honors as soon as it changes).
+//! The only writes are that choice, made by the user from the menu bar or
+//! Settings, and a brief promotion of a hidden icon so it can be clicked
+//! (marked, so it is undone even after a crash).
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -26,8 +31,9 @@ use windows::{
     core::{BOOL, GUID, PCWSTR, PWSTR, w},
 };
 
-pub(super) const PATH: PCWSTR = w!("Control Panel\\NotifyIconSettings");
-fn path_key(path: &Path) -> PathBuf {
+pub const PATH: PCWSTR = w!("Control Panel\\NotifyIconSettings");
+/// A path as Windows compares it: no extended prefix, lower case.
+pub fn path_key(path: &Path) -> PathBuf {
     let path = path.to_string_lossy().replace('/', "\\");
     let normalized = if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
@@ -39,15 +45,24 @@ fn path_key(path: &Path) -> PathBuf {
     };
     PathBuf::from(normalized.to_lowercase())
 }
-pub(super) fn same_executable(left: &Path, right: &Path) -> bool {
+pub fn same_executable(left: &Path, right: &Path) -> bool {
     path_key(left) == path_key(right)
 }
-pub(super) struct Record {
+pub struct Record {
     pub id: u64,
     pub guid: Option<GUID>,
     pub uid: Option<u32>,
     pub executable: Option<PathBuf>,
+    /// The tooltip Windows saw first, as the app set it.
+    pub tooltip: Option<String>,
+    /// Shown on the taskbar (and so in the menu bar), as the user chose.
+    pub promoted: bool,
+    /// Promoted by Muelle for a moment to be clicked; demoted again soon.
+    pub temporary: bool,
 }
+
+/// Marks a promotion Muelle makes only to click a hidden icon.
+const TEMPORARY: PCWSTR = w!("MuelleTemporary");
 
 struct Key(HKEY);
 impl Drop for Key {
@@ -118,7 +133,7 @@ fn executable(text: String) -> Option<PathBuf> {
     }
 }
 
-pub(super) fn records() -> Vec<Record> {
+pub fn records() -> Vec<Record> {
     let mut root = HKEY::default();
     // SAFETY: Keys are read only, bounded, and closed by Key.
     unsafe {
@@ -161,6 +176,9 @@ pub(super) fn records() -> Vec<Record> {
                     .filter(|g| *g != GUID::zeroed()),
                 uid: number(key.0, w!("UID")),
                 executable: text(key.0, w!("ExecutablePath")).and_then(executable),
+                tooltip: text(key.0, w!("InitialTooltip")),
+                promoted: number(key.0, w!("IsPromoted")) == Some(1),
+                temporary: number(key.0, TEMPORARY) == Some(1),
             });
             if records.len() == 512 {
                 break;
@@ -170,12 +188,98 @@ pub(super) fn records() -> Vec<Record> {
     }
 }
 
+fn subkey(id: u64) -> Vec<u16> {
+    format!("Control Panel\\NotifyIconSettings\\{id}\0")
+        .encode_utf16()
+        .collect()
+}
+
+/// Shows the icon on the taskbar, and so in the menu bar, or moves it to
+/// the hidden icons. `temporary`: only so it can be clicked; undone by
+/// `demote_temporary`, at the latest when Muelle starts again.
+pub fn set_promoted(id: u64, promoted: bool, temporary: bool) -> bool {
+    let path = subkey(id);
+    let mut key = HKEY::default();
+    // SAFETY: Opens one numbered subkey for writing, closed by `Key`.
+    unsafe {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(path.as_ptr()),
+            None,
+            KEY_READ | KEY_SET_VALUE,
+            &mut key,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let key = Key(key);
+        if temporary {
+            let one = 1u32.to_le_bytes();
+            if RegSetValueExW(key.0, TEMPORARY, None, REG_DWORD, Some(&one)).is_err() {
+                return false;
+            }
+        } else {
+            let _ = RegDeleteValueW(key.0, TEMPORARY);
+        }
+        let value = u32::from(promoted).to_le_bytes();
+        RegSetValueExW(key.0, w!("IsPromoted"), None, REG_DWORD, Some(&value)).is_ok()
+    }
+}
+
+/// Moves back every icon Muelle promoted only to click it.
+pub fn demote_temporary() {
+    for record in records().into_iter().filter(|record| record.temporary) {
+        set_promoted(record.id, false, false);
+    }
+}
+
+/// Paths of the programs that have windows now (message-only ones too,
+/// as most tray apps keep one), lower-cased as `same_executable` compares.
+pub fn running() -> std::collections::HashSet<PathBuf> {
+    window_owners()
+        .into_iter()
+        .filter_map(|(_, path)| path)
+        .collect()
+}
+
+/// The icons that are there now, once per app and name, with the names to
+/// show (see `muelle_core::tray::select`): for Settings' list.
+pub fn listed() -> Vec<(Record, String)> {
+    let records = records();
+    if records.is_empty() {
+        return Vec::new();
+    }
+    let owners = owners(&records);
+    let running = running();
+    let candidates: Vec<muelle_core::tray::Candidate> = records
+        .iter()
+        .map(|record| muelle_core::tray::Candidate {
+            id: record.id,
+            executable: record
+                .executable
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            tooltip: record.tooltip.clone(),
+            alive: location(record, &owners).is_some()
+                || record
+                    .executable
+                    .as_ref()
+                    .is_some_and(|path| running.contains(&path_key(path))),
+        })
+        .collect();
+    let chosen = muelle_core::tray::select(&candidates);
+    let mut records: Vec<Option<Record>> = records.into_iter().map(Some).collect();
+    chosen
+        .into_iter()
+        .filter_map(|(index, name)| Some((records[index].take()?, name)))
+        .collect()
+}
+
 /// Legacy icons use (callback HWND, UID). Enumerate local handles, never read
 /// another process' memory. Message-only windows are common for tray apps.
-pub(super) fn snapshot(id: u64) -> Option<Vec<u8>> {
-    let path: Vec<_> = format!("Control Panel\\NotifyIconSettings\\{id}\0")
-        .encode_utf16()
-        .collect();
+pub fn snapshot(id: u64) -> Option<Vec<u8>> {
+    let path = subkey(id);
     let mut key = HKEY::default();
     // SAFETY: Numeric identity and read-only access. Historical images are
     // never loaded; pixels are requested only after binding a live button.
@@ -194,10 +298,8 @@ pub(super) fn snapshot(id: u64) -> Option<Vec<u8>> {
     value(key.0, w!("IconSnapshot"), RRF_RT_REG_BINARY, 256 * 1024)
 }
 
-pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
-    if !records.iter().any(|r| r.guid.is_none() && r.uid.is_some()) {
-        return HashMap::new();
-    }
+/// Every top-level and message-only window with its program's path.
+fn window_owners() -> Vec<(isize, Option<PathBuf>)> {
     unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
         let list = unsafe { &mut *(data.0 as *mut Vec<isize>) };
         list.push(window.0 as isize);
@@ -217,7 +319,7 @@ pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
         }
     }
     let mut paths = HashMap::<u32, Option<PathBuf>>::new();
-    let mut found = HashMap::<PathBuf, Vec<isize>>::new();
+    let mut owned = Vec::with_capacity(windows.len());
     for handle in windows {
         let mut pid = 0;
         // SAFETY: Query-only process handle; no activation, messages or memory reads.
@@ -240,6 +342,17 @@ pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
                 &buffer[..len as usize],
             ))))
         });
+        owned.push((handle, path.clone()));
+    }
+    owned
+}
+
+pub fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
+    if !records.iter().any(|r| r.guid.is_none() && r.uid.is_some()) {
+        return HashMap::new();
+    }
+    let mut found = HashMap::<PathBuf, Vec<isize>>::new();
+    for (handle, path) in window_owners() {
         let Some(path) = path else {
             continue;
         };
@@ -247,7 +360,7 @@ pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
             r.guid.is_none()
                 && r.executable
                     .as_ref()
-                    .is_some_and(|p| same_executable(p, path))
+                    .is_some_and(|p| same_executable(p, &path))
         }) {
             let handles = found.entry(path.clone()).or_default();
             if handles.len() < 128 {
@@ -258,7 +371,7 @@ pub(super) fn owners(records: &[Record]) -> HashMap<PathBuf, Vec<isize>> {
     found
 }
 
-pub(super) fn location(
+pub fn location(
     record: &Record,
     owners: &HashMap<PathBuf, Vec<isize>>,
 ) -> Option<windows::Win32::Foundation::RECT> {

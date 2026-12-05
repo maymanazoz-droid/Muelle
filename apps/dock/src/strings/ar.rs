@@ -48,4 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     jump_frequent: "متكررة",
     jump_recent: "حديثة",
     jump_tasks: "المهام",
+    open_file_location: "فتح موقع الملف",
+    hide_from_launchpad: "إخفاء من Launchpad",
+    uninstall: "إلغاء التثبيت…",
 };

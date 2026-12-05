@@ -191,6 +191,9 @@ fn run_fixture(with_guid: bool) -> anyhow::Result<()> {
             guid: None,
             uid: Some(fixture.data.uID),
             executable: Some(std::env::current_exe()?),
+            tooltip: None,
+            promoted: false,
+            temporary: false,
         };
         let owners = registry::owners(std::slice::from_ref(&record));
         assert!(

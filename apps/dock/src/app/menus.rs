@@ -28,6 +28,14 @@ use super::{
     shorten, window_of, with_app, with_app_then,
 };
 
+/// `Config::warn_before_emptying_trash`, read when Empty Trash is chosen.
+fn warn_before_emptying_trash() -> bool {
+    muelle_config::load(&muelle_config::default_path())
+        .ok()
+        .flatten()
+        .is_none_or(|config| config.warn_before_emptying_trash)
+}
+
 pub(super) fn run_outside(outside: Outside) {
     let submit = |action| {
         let result = shell_work::dispatch(action);
@@ -40,6 +48,24 @@ pub(super) fn run_outside(outside: Outside) {
         Outside::Open(id) => submit(ShellAction::Open { id }),
         Outside::OpenWeatherSettings => submit(ShellAction::WeatherSettings),
         Outside::OpenStart => launcher::open_start_menu(),
+        Outside::Surface(surface) => crate::surfaces::show(surface),
+        Outside::BarMenu {
+            gfx,
+            action,
+            anchor,
+            front,
+            app_name,
+            windows,
+        } => crate::app_menus::show(
+            &gfx,
+            main_window(),
+            action,
+            anchor,
+            front,
+            &app_name,
+            crate::appearance::menu_bar(),
+            &windows,
+        ),
         Outside::Activate(windows) => launcher::activate(&windows),
         Outside::Minimize(windows) => launcher::minimize(&windows),
         Outside::Reveal(path) => submit(ShellAction::Reveal { path }),
@@ -54,7 +80,13 @@ pub(super) fn run_outside(outside: Outside) {
             folder,
             copy,
         }),
-        Outside::EmptyBin => submit(ShellAction::EmptyBin),
+        Outside::EmptyBin => {
+            if warn_before_emptying_trash() {
+                crate::surfaces::show(crate::surfaces::Surface::EmptyTrash);
+            } else {
+                submit(ShellAction::EmptyBin);
+            }
+        }
         Outside::QuitDock => request_quit(),
         Outside::OpenAsAdmin(id) => submit(ShellAction::OpenAsAdmin { id }),
         Outside::ShowDesktop => launcher::show_desktop(),
@@ -215,6 +247,28 @@ impl App {
 
     /// Middle click on an app opens another window of it, as on the Windows
     /// taskbar.
+    /// Keep in Dock, or Remove from Dock: from an icon's menu, or from
+    /// Launchpad's.
+    pub(crate) fn toggle_pin(&mut self, id: String) -> Result<Option<Outside>> {
+        // Unpinning here also unpins on the Windows taskbar, as there is
+        // only one taskbar for the user. Pinning cannot go the other way.
+        let on_taskbar = self
+            .config
+            .taskbar_pins
+            .as_ref()
+            .is_some_and(|pins| pins.contains(&id));
+        let unpinning = self.roster.is_pinned(&id);
+        if unpinning {
+            self.roster.unpin(&id);
+            pins::forget_shortcut(&id);
+        } else {
+            self.roster.pin(&id);
+        }
+        save_settings(&self.roster, &self.config);
+        self.refresh()?;
+        Ok((unpinning && on_taskbar).then_some(Outside::UnpinFromTaskbar(id)))
+    }
+
     pub(super) fn on_middle_click(&mut self) -> Result<Option<Outside>> {
         self.close_preview();
         self.close_group_view();
@@ -515,6 +569,9 @@ impl App {
                 self.refresh()?;
                 None
             }
+            CMD_OPEN if role == Role::Start && self.config.launchpad => {
+                Some(Outside::Surface(crate::surfaces::Surface::Launchpad))
+            }
             CMD_OPEN if role == Role::Start => Some(Outside::OpenStart),
             CMD_OPEN if role == Role::Window => {
                 window_of(&id).and_then(|hwnd| self.activating(vec![hwnd]))
@@ -553,25 +610,7 @@ impl App {
                 }
                 Some(Outside::Open(id))
             }
-            CMD_TOGGLE_PIN => {
-                // Unpinning here also unpins on the Windows taskbar, as there is
-                // only one taskbar for the user. Pinning cannot go the other way.
-                let on_taskbar = self
-                    .config
-                    .taskbar_pins
-                    .as_ref()
-                    .is_some_and(|pins| pins.contains(&id));
-                let unpinning = self.roster.is_pinned(&id);
-                if unpinning {
-                    self.roster.unpin(&id);
-                    pins::forget_shortcut(&id);
-                } else {
-                    self.roster.pin(&id);
-                }
-                save_settings(&self.roster, &self.config);
-                self.refresh()?;
-                (unpinning && on_taskbar).then_some(Outside::UnpinFromTaskbar(id))
-            }
+            CMD_TOGGLE_PIN => self.toggle_pin(id)?,
             CMD_RUN_AS_ADMIN => Some(Outside::OpenAsAdmin(id)),
             CMD_REVEAL => Some(Outside::Reveal(id)),
             CMD_QUIT_APP => {

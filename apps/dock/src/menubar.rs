@@ -21,6 +21,7 @@ mod events;
 mod island;
 mod keyboard;
 mod lifecycle;
+pub(crate) mod monitor;
 mod paint;
 mod panels;
 mod render;
@@ -78,6 +79,8 @@ use paint::usage_row_height;
 const HEIGHT: f32 = 28.0;
 const SIDE_MARGIN: f32 = 14.0;
 const ITEM_GAP: f32 = 16.0;
+/// Between the app's menu titles, as on macOS.
+const MENU_GAP: f32 = 18.0;
 /// Extra clickable room around an item.
 const HIT_SLOP: f32 = 7.0;
 
@@ -101,6 +104,10 @@ const MONITOR_FONT: f32 = 10.0;
 /// How far each line reaches past the middle of the bar, in logical pixels.
 const MONITOR_TUCK: f32 = 1.0;
 const MONITOR_COLUMN_GAP: f32 = 8.0;
+/// The narrowest a graph is drawn, in logical pixels.
+const MONITOR_GRAPH_WIDTH: f32 = 34.0;
+/// The side of a part's picture in the icons style.
+const MONITOR_ICON: f32 = 13.0;
 /// The network lost this long is worth a word from the mascot; shorter
 /// drops (Wi-Fi roaming, a router restarting) say nothing.
 const NETWORK_TIMER: usize = 7;
@@ -156,11 +163,12 @@ pub(crate) mod glyph {
     pub const AIRPLANE: char = '\u{E709}';
     pub const VOLUME: [char; 4] = ['\u{E992}', '\u{E993}', '\u{E994}', '\u{E995}'];
     pub const MUTE: char = '\u{E74F}';
-    pub const SEARCH: char = '\u{E721}';
     pub const TASK_VIEW: char = '\u{E7C4}';
     pub const WIDGETS: char = '\u{F246}';
     /// The taskbar's "show hidden icons" arrow.
     pub const HIDDEN_ICONS: char = '\u{E70E}';
+    /// Muelle's own chevron for the hidden notification icons.
+    pub const TRAY_OVERFLOW: char = '\u{E96F}';
     pub const MICROPHONE: char = '\u{E720}';
     pub const CAMERA: char = '\u{E722}';
     pub const MOUSE: char = '\u{E962}';
@@ -171,7 +179,7 @@ pub(crate) mod glyph {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Action {
+pub(crate) enum Action {
     AccessoryIndicator,
     QuickSettings,
     Notifications,
@@ -186,6 +194,8 @@ enum Action {
     TaskView,
     Widgets,
     HiddenIcons,
+    /// Muelle's chevron: the hidden notification icons, in its popover.
+    TrayOverflow,
     TrayIcon(u64),
     InputLanguage,
     Microphone,
@@ -193,6 +203,13 @@ enum Action {
     Bluetooth,
     /// The system monitor: Task Manager, which lists what uses each.
     SystemMonitor,
+    /// The virtual desktops' dots: the list of desktops.
+    Desktops,
+    /// The logo: the system menu.
+    Logo,
+    /// The front app's menu at this index (0 is the app's own menu, under
+    /// its name).
+    AppMenu(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,6 +219,27 @@ pub struct MenuBarWidgets {
     pub notifications: bool,
     /// CPU, memory and network speed (`Config::menu_bar_system_monitor`).
     pub system_monitor: bool,
+    /// Which readings it shows, and how.
+    pub monitor_items: muelle_config::MonitorItems,
+    pub monitor_style: muelle_config::MonitorStyle,
+    /// The logo at the left that opens the system menu.
+    pub logo: bool,
+    /// The front app's menus after its name.
+    pub app_menus: bool,
+    /// Task View, Widgets and the hidden-icons arrow.
+    pub windows_buttons: bool,
+    /// Muelle's chevron for the hidden notification icons.
+    pub tray_overflow: bool,
+    /// The hidden notification icons show in the bar too.
+    pub tray_show_all: bool,
+    /// Battery, network and Control Center open Muelle's panels.
+    pub own_panels: bool,
+    /// The clock opens the calendar panel.
+    pub calendar: bool,
+    /// A search icon that opens Spotlight.
+    pub spotlight: bool,
+    /// Dots for the virtual desktops, when there are two or more.
+    pub desktops: bool,
 }
 
 impl Default for MenuBarWidgets {
@@ -210,6 +248,17 @@ impl Default for MenuBarWidgets {
             island_style: IslandStyle::Notch,
             notifications: false,
             system_monitor: false,
+            monitor_items: muelle_config::MonitorItems::default(),
+            monitor_style: muelle_config::MonitorStyle::default(),
+            logo: true,
+            app_menus: true,
+            windows_buttons: false,
+            tray_overflow: true,
+            tray_show_all: false,
+            own_panels: true,
+            calendar: true,
+            spotlight: true,
+            desktops: true,
         }
     }
 }
@@ -223,6 +272,8 @@ struct Status {
     buttons: TaskbarButtons,
     privacy: Privacy,
     battery_percentage: bool,
+    /// The current virtual desktop and how many there are.
+    desktops: (u8, u8),
 }
 
 /// What the bar was last drawn for.
@@ -230,8 +281,8 @@ struct Status {
 struct Look {
     tray: tray::Snapshot,
     accessories: [Option<AccessoryReading>; 2],
-    /// The system monitor's lines (see `MenuBar::monitor_lines`) while on.
-    monitor: Option<[String; 4]>,
+    /// The system monitor's columns (see `MenuBar::monitor_lines`) while on.
+    monitor: Option<Vec<monitor::Column>>,
     language: Language,
     screen: RECT,
     scale: f32,
@@ -242,6 +293,8 @@ struct Look {
     /// See `system::transparency_enabled`.
     glass: bool,
     app_name: String,
+    /// The titles of the front app's menus, after its name.
+    menus: Vec<String>,
     /// The app in front is on another display: its name shows dimmed here,
     /// as macOS does on the menu bars of the other displays.
     dim_app: bool,
@@ -538,15 +591,23 @@ pub struct MenuBar {
     /// The system monitor's counters, only while it samples (issue #64).
     monitor: Option<muelle_shell::monitor::Sampler>,
     monitor_reading: muelle_shell::monitor::Reading,
+    /// The session is locked: the monitor stops sampling until it unlocks.
+    session_locked: bool,
     /// Widest each monitor column has been at this scale: digits changing
     /// width must not shift the rest of the bar every two seconds.
-    monitor_widths: (f32, [f32; 2]),
+    monitor_widths: (f32, Vec<f32>),
     hwnd: HWND,
     _target: DesktopWindowTarget,
     /// Stable parent: content refreshes must not restart reveal animations.
     surface: ContainerVisual,
     appbar: Option<AppBar>,
     app_name: String,
+    /// The window in front, whose menus the bar shows.
+    front: isize,
+    /// Titles of its menus (see `app_menus::titles`).
+    menus: Vec<String>,
+    /// A surface a click asked for, opened by the app outside its borrow.
+    pending_surface: Option<crate::surfaces::Surface>,
     look: Option<Look>,
     tray: Option<tray::Watch>,
     tray_registry: Option<RegistryWatch>,
@@ -627,6 +688,7 @@ pub struct MenuBar {
     settings_watch: Option<RegistryWatch>,
     /// Search uses its own Windows preference key.
     search_watch: Option<RegistryWatch>,
+    desktops_watch: Option<RegistryWatch>,
     /// Airplane mode on or off, which may not change any connection.
     airplane_watch: Option<RegistryWatch>,
     /// Energy saver on or off arrives as `WM_POWERBROADCAST`; glass follows.

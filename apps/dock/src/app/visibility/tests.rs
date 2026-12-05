@@ -113,6 +113,7 @@ impl Fixture {
             pointed: false,
             pending_drop: None,
             bounces: HashMap::new(),
+            gulp: None,
             minimized: Vec::new(),
             thumbnails: Thumbnails::new(visual),
             flights: Vec::new(),

@@ -180,10 +180,13 @@ impl App {
         }) {
             return false;
         }
-        let Some(position) = self.snapshots.iter().position(|(owner, _)| *owner == hwnd) else {
+        let Some(screen) = self.stage.as_ref().map(|stage| stage.key.screen) else {
             return false;
         };
-        let Some(screen) = self.stage.as_ref().map(|stage| stage.key.screen) else {
+        if self.config.minimize_effect == crate::flight::MinimizeEffect::Scale {
+            return self.start_scale_restore(hwnd, screen);
+        }
+        let Some(position) = self.snapshots.iter().position(|(owner, _)| *owner == hwnd) else {
             return false;
         };
         let flight = self.snapshots.get(position).and_then(|(_, snapshot)| {
@@ -205,6 +208,35 @@ impl App {
             return false;
         };
         self.snapshots.remove(position);
+        self.flights.push(flight);
+        self.last_frame = Instant::now();
+        true
+    }
+
+    /// The Scale effect's restore: from the slot to where the window was.
+    fn start_scale_restore(&mut self, hwnd: isize, screen: RECT) -> bool {
+        let last_seen = self.last_rects.get(&hwnd).copied();
+        let Some((to, _)) = tracker::rect_before_minimize(hwnd, last_seen) else {
+            return false;
+        };
+        let aspect = (to.right - to.left) as f32 / (to.bottom - to.top).max(1) as f32;
+        let Some(slot) = self.minimized_slot(hwnd, aspect) else {
+            return false;
+        };
+        let Some(flight) = Flight::restore_scale(
+            &self.gfx,
+            hwnd,
+            to,
+            slot,
+            FlightPlacement {
+                screen,
+                edge: self.position(),
+                behind: (!self.config.show_minimized).then_some(self.visual),
+            },
+            self.config.genie_speed.seconds(),
+        ) else {
+            return false;
+        };
         self.flights.push(flight);
         self.last_frame = Instant::now();
         true
@@ -257,6 +289,7 @@ impl App {
                 screen,
                 self.config.genie_speed.seconds(),
                 self.position(),
+                self.config.minimize_effect,
             ) {
                 self.flights.push(flight);
                 self.last_frame = Instant::now();

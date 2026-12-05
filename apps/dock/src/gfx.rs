@@ -42,18 +42,23 @@ use windows::{
         Graphics::{
             Direct2D::{
                 Common::{
-                    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT,
-                    D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+                    D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED,
+                    D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
+                    D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
                     D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
                 },
+                D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_BRUSH_PROPERTIES1,
                 D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
-                D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
-                D2D1_COLOR_SPACE_SRGB, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
+                D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_CAP_STYLE_ROUND,
+                D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB,
+                D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
                 D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE,
                 D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-                D2D1_PRIMITIVE_BLEND_COPY, D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT,
-                D2D1CreateDevice, ID2D1Device, ID2D1DeviceContext, ID2D1Multithread,
+                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_LINE_JOIN_ROUND,
+                D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PRIMITIVE_BLEND_COPY,
+                D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1CreateDevice, ID2D1Bitmap1, ID2D1Device,
+                ID2D1DeviceContext, ID2D1Multithread, ID2D1PathGeometry,
             },
             Direct3D::D3D_DRIVER_TYPE_WARP,
             Direct3D11::{
@@ -69,7 +74,7 @@ use windows::{
                 DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
                 DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
             },
-            Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGIDevice},
+            Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGIDevice, IDXGIDevice3},
         },
         System::WinRT::Composition::{ICompositionDrawingSurfaceInterop, ICompositorInterop},
     },
@@ -139,6 +144,34 @@ pub(crate) mod network_glyph {
     pub const WIFI_FULL: char = '\u{E701}';
 }
 
+/// A symbol the menu bar draws itself (see `Gfx::symbol_brush`).
+/// A computer part the system monitor can picture.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Processor,
+    Memory,
+    Graphics,
+    Disk,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Symbol {
+    /// Bars 0-3; not connected draws every arc faint.
+    Wifi {
+        bars: u8,
+        connected: bool,
+    },
+    /// Level 0-3.
+    Speaker {
+        level: u8,
+        muted: bool,
+    },
+    Search,
+    /// The menu bar's first item, which opens the system menu.
+    Logo,
+}
+
 pub struct LabelBrush {
     pub brush: CompositionSurfaceBrush,
     pub width: f32,
@@ -173,6 +206,28 @@ impl Gfx {
         }
         Ok(())
     }
+    /// Gives back what drawing left behind once a surface has closed:
+    /// Direct2D's caches of glyphs and gradients, and the memory the
+    /// software renderer (WARP) keeps for textures it may reuse. Live
+    /// surfaces are untouched. Not per frame: drawing after it costs the
+    /// caches' warming up again.
+    #[allow(dead_code)]
+    pub(crate) fn release_caches(&self) -> Result<()> {
+        // SAFETY: Calls on this thread's own devices, under D2D's factory
+        // lock as every explicit D3D call must be.
+        unsafe {
+            let context = self.d3d.GetImmediateContext()?;
+            let dxgi: IDXGIDevice3 = self.d3d.cast()?;
+            let threading: ID2D1Multithread = self._d2d.GetFactory()?.cast()?;
+            threading.Enter();
+            self._d2d.ClearResources(0);
+            context.Flush();
+            dxgi.Trim();
+            threading.Leave();
+        }
+        Ok(())
+    }
+
     pub fn new() -> Result<Self> {
         let compositor = Compositor::new().context("inicio gráfico: crear el compositor")?;
         // SAFETY: D3D writes only to the initialized output slot; the returned
@@ -289,6 +344,247 @@ impl Gfx {
         self.draw(side, side, |dc| {
             let quality = D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC;
             draw_image(dc, icon, side as f32, side as f32, quality)
+        })
+    }
+
+    /// `image` stretched to `width` × `height` pixels: a picture keeping
+    /// its own proportions, such as Quick Look's preview.
+    #[allow(dead_code)]
+    pub fn picture_brush(
+        &self,
+        image: &IconImage,
+        width: u32,
+        height: u32,
+    ) -> Result<CompositionSurfaceBrush> {
+        self.draw(width.max(1), height.max(1), |dc| {
+            let quality = D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC;
+            draw_image(dc, image, width as f32, height as f32, quality)
+        })
+    }
+
+    /// An app's icon as the dock and Launchpad draw it. With `plates` on,
+    /// every icon takes the same rounded box, as macOS draws them: an icon
+    /// that is already a tile is cut to that box, any other sits on a plate
+    /// of that size.
+    #[allow(dead_code)]
+    pub fn app_icon_brush(
+        &self,
+        icon: &IconImage,
+        side: u32,
+        light: bool,
+        plates: bool,
+    ) -> Result<CompositionSurfaceBrush> {
+        if !plates {
+            self.icon_brush(icon, side)
+        } else if muelle_core::plate::needs_plate(icon.width, icon.height, &icon.bgra) {
+            self.plated_icon_brush(icon, side, light)
+        } else if muelle_core::plate::is_tile(icon.width, icon.height, &icon.bgra) {
+            self.tile_icon_brush(icon, side)
+        } else {
+            self.shape_icon_brush(icon, side)
+        }
+    }
+
+    /// An icon that is a shape of its own (a circle, a sheet with a badge):
+    /// its painted part, centred at the plates' optical size.
+    pub fn shape_icon_brush(&self, icon: &IconImage, side: u32) -> Result<CompositionSurfaceBrush> {
+        let Some((left, top, right, bottom)) =
+            muelle_core::plate::bounds(icon.width, icon.height, &icon.bgra)
+        else {
+            return self.icon_brush(icon, side);
+        };
+        let size = side as f32;
+        let (width, height) = ((right - left) as f32, (bottom - top) as f32);
+        let fit = size * muelle_core::plate::SHAPE / width.max(height).max(1.0);
+        let (w, h) = (width * fit, height * fit);
+        let dest = D2D_RECT_F {
+            left: ((size - w) / 2.0).round(),
+            top: ((size - h) / 2.0).round(),
+            right: ((size - w) / 2.0).round() + w,
+            bottom: ((size - h) / 2.0).round() + h,
+        };
+        let source = D2D_RECT_F {
+            left: left as f32,
+            top: top as f32,
+            right: right as f32,
+            bottom: bottom as f32,
+        };
+        self.draw(side, side, |dc| {
+            let bitmap = icon_bitmap(dc, icon)?;
+            // SAFETY: The bitmap belongs to this device context.
+            unsafe {
+                dc.DrawBitmap(
+                    &bitmap,
+                    Some(&dest),
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    Some(&source),
+                    None,
+                );
+            }
+            Ok(())
+        })
+    }
+
+    /// An icon that is already a tile, cut to the plates' rounded box.
+    #[allow(dead_code)]
+    pub fn tile_icon_brush(&self, icon: &IconImage, side: u32) -> Result<CompositionSurfaceBrush> {
+        use muelle_core::plate::{RADIUS, TILE};
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let plate = (size * TILE).round();
+            let inset = ((size - plate) / 2.0).round();
+            let shape = D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: inset,
+                    top: inset,
+                    right: inset + plate,
+                    bottom: inset + plate,
+                },
+                radiusX: plate * RADIUS,
+                radiusY: plate * RADIUS,
+            };
+            // SAFETY: The bitmap and brush live through the fill.
+            unsafe {
+                let bitmap = icon_bitmap(dc, icon)?;
+                let brush = dc.CreateBitmapBrush(
+                    &bitmap,
+                    Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                        interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    }),
+                    None,
+                )?;
+                let scale = Matrix3x2 {
+                    M11: plate / icon.width.max(1) as f32,
+                    M12: 0.0,
+                    M21: 0.0,
+                    M22: plate / icon.height.max(1) as f32,
+                    M31: inset,
+                    M32: inset,
+                };
+                brush.SetTransform(&scale);
+                dc.FillRoundedRectangle(&shape, &brush);
+            }
+            Ok(())
+        })
+    }
+
+    /// `icon` on a macOS plate: a light (or, in dark mode, graphite) rounded
+    /// square the size of the Launchpad button's tile, with a hairline edge
+    /// and the icon centred on it.
+    pub fn plated_icon_brush(
+        &self,
+        icon: &IconImage,
+        side: u32,
+        light: bool,
+    ) -> Result<CompositionSurfaceBrush> {
+        use muelle_core::plate::{INSET, RADIUS, TILE};
+        let size = side as f32;
+        // A white glyph would vanish on a light plate: it gets a graphite
+        // one. Every other icon sits on a light plate, in either theme.
+        let graphite = muelle_core::plate::is_light(&icon.bgra);
+        self.draw(side, side, |dc| {
+            let plate = (size * TILE).round();
+            let inset = ((size - plate) / 2.0).round();
+            let tile = D2D_RECT_F {
+                left: inset,
+                top: inset,
+                right: size - inset,
+                bottom: size - inset,
+            };
+            let shape = D2D1_ROUNDED_RECT {
+                rect: tile,
+                radiusX: plate * RADIUS,
+                radiusY: plate * RADIUS,
+            };
+            let (top, bottom, edge) = if !graphite && light {
+                (
+                    rgb(1.0, 1.0, 1.0, 1.0),
+                    rgb(0.91, 0.91, 0.93, 1.0),
+                    rgb(0.0, 0.0, 0.0, 0.12),
+                )
+            } else if !graphite {
+                // Slightly dimmer in dark mode, so it does not glare.
+                (
+                    rgb(0.93, 0.93, 0.95, 1.0),
+                    rgb(0.83, 0.83, 0.86, 1.0),
+                    rgb(1.0, 1.0, 1.0, 0.16),
+                )
+            } else {
+                (
+                    rgb(0.30, 0.30, 0.32, 1.0),
+                    rgb(0.19, 0.19, 0.21, 1.0),
+                    rgb(1.0, 1.0, 1.0, 0.14),
+                )
+            };
+            let stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: top,
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: bottom,
+                },
+            ];
+            // SAFETY: Brushes live for the duration of the drawing calls.
+            unsafe {
+                let collection = dc.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                    D2D1_EXTEND_MODE_CLAMP,
+                    D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+                )?;
+                let gradient = dc.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.top,
+                        },
+                        endPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.bottom,
+                        },
+                    },
+                    None,
+                    &collection,
+                )?;
+                dc.FillRoundedRectangle(&shape, &gradient);
+                let hairline = dc.CreateSolidColorBrush(&edge, None)?;
+                let half = 0.5;
+                dc.DrawRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: D2D_RECT_F {
+                            left: tile.left + half,
+                            top: tile.top + half,
+                            right: tile.right - half,
+                            bottom: tile.bottom - half,
+                        },
+                        radiusX: plate * RADIUS - half,
+                        radiusY: plate * RADIUS - half,
+                    },
+                    &hairline,
+                    1.0,
+                    None,
+                );
+            }
+            let glyph = plate * INSET;
+            let start = (size - glyph) / 2.0;
+            draw_image_in(
+                dc,
+                icon,
+                D2D_RECT_F {
+                    left: start,
+                    top: start,
+                    right: start + glyph,
+                    bottom: start + glyph,
+                },
+                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            )
         })
     }
 
@@ -1109,6 +1405,100 @@ impl Gfx {
         })
     }
 
+    /// The dock's Launchpad button: a dark rounded tile holding a 3x3 grid of
+    /// colored rounded squares. Our own drawing, not Apple's icon.
+    pub fn launchpad_brush(&self, side: u32) -> Result<CompositionSurfaceBrush> {
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let inset = size * 0.08;
+            let tile = D2D_RECT_F {
+                left: inset,
+                top: inset,
+                right: size - inset,
+                bottom: size - inset,
+            };
+            let radius = (size - 2.0 * inset) * 0.225;
+            let stops = [
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: rgb(0.36, 0.38, 0.44, 1.0),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: rgb(0.16, 0.17, 0.21, 1.0),
+                },
+            ];
+            const COLORS: [(f32, f32, f32); 9] = [
+                (1.00, 0.36, 0.33),
+                (1.00, 0.62, 0.18),
+                (1.00, 0.84, 0.20),
+                (0.30, 0.82, 0.42),
+                (0.20, 0.78, 0.86),
+                (0.22, 0.52, 1.00),
+                (0.56, 0.40, 1.00),
+                (0.98, 0.38, 0.70),
+                (0.92, 0.93, 0.96),
+            ];
+            // SAFETY: Brushes live for the duration of the drawing calls.
+            unsafe {
+                let collection = dc.CreateGradientStopCollection(
+                    &stops,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_COLOR_SPACE_SRGB,
+                    D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                    D2D1_EXTEND_MODE_CLAMP,
+                    D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+                )?;
+                let gradient = dc.CreateLinearGradientBrush(
+                    &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                        startPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.top,
+                        },
+                        endPoint: Vector2 {
+                            X: 0.0,
+                            Y: tile.bottom,
+                        },
+                    },
+                    None,
+                    &collection,
+                )?;
+                dc.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: tile,
+                        radiusX: radius,
+                        radiusY: radius,
+                    },
+                    &gradient,
+                );
+                let grid = size * 0.52;
+                let gap = (grid * 0.12).max(1.0);
+                let cell = (grid - 2.0 * gap) / 3.0;
+                let origin = (size - grid) / 2.0;
+                for (index, (r, g, b)) in COLORS.into_iter().enumerate() {
+                    let (row, column) = ((index / 3) as f32, (index % 3) as f32);
+                    let left = origin + column * (cell + gap);
+                    let top = origin + row * (cell + gap);
+                    let brush = dc.CreateSolidColorBrush(&rgb(r, g, b, 1.0), None)?;
+                    dc.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left,
+                                top,
+                                right: left + cell,
+                                bottom: top + cell,
+                            },
+                            radiusX: cell * 0.28,
+                            radiusY: cell * 0.28,
+                        },
+                        &brush,
+                    );
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Plain text on a transparent background (menu bar).
     pub fn text_brush(&self, text: &str, scale: f32, bold: bool, ink: Ink) -> Result<LabelBrush> {
         self.text_brush_sized(text, scale, 13.0, bold, ink)
@@ -1370,6 +1760,174 @@ impl Gfx {
     }
 
     /// Two switches, one on and one off: the control center glyph.
+    /// A small outline of a computer part for the system monitor, in the
+    /// bar's ink: our own drawings, `side` pixels square.
+    #[allow(dead_code)]
+    pub fn part_brush(&self, part: Part, side: f32, ink: Ink) -> Result<LabelBrush> {
+        let side = side.round().max(8.0);
+        let brush = self.draw(side as u32, side as u32, |dc| {
+            let stroke = (side / 11.0).max(1.0);
+            let s = side;
+            let rect = |left: f32, top: f32, right: f32, bottom: f32| D2D_RECT_F {
+                left: left * s,
+                top: top * s,
+                right: right * s,
+                bottom: bottom * s,
+            };
+            let rounded = |rect: D2D_RECT_F, radius: f32| D2D1_ROUNDED_RECT {
+                rect,
+                radiusX: radius * s,
+                radiusY: radius * s,
+            };
+            // SAFETY: The brush lives for the drawing calls.
+            unsafe {
+                let ink = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                let line = |x0: f32, y0: f32, x1: f32, y1: f32| {
+                    dc.DrawLine(
+                        Vector2 {
+                            X: x0 * s,
+                            Y: y0 * s,
+                        },
+                        Vector2 {
+                            X: x1 * s,
+                            Y: y1 * s,
+                        },
+                        &ink,
+                        stroke,
+                        None,
+                    );
+                };
+                match part {
+                    // A chip with pins on every side.
+                    Part::Processor => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.25, 0.25, 0.75, 0.75), 0.08),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        dc.FillRectangle(&rect(0.4, 0.4, 0.6, 0.6), &ink);
+                        for at in [0.38, 0.62] {
+                            line(at, 0.06, at, 0.25);
+                            line(at, 0.75, at, 0.94);
+                            line(0.06, at, 0.25, at);
+                            line(0.75, at, 0.94, at);
+                        }
+                    }
+                    // A memory stick: a long board with contacts below.
+                    Part::Memory => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.06, 0.28, 0.94, 0.66), 0.06),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        for at in [0.24, 0.42, 0.6, 0.78] {
+                            dc.FillRectangle(&rect(at - 0.05, 0.38, at + 0.05, 0.56), &ink);
+                            line(at, 0.66, at, 0.8);
+                        }
+                    }
+                    // A graphics card: a board with its fan.
+                    Part::Graphics => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.06, 0.22, 0.94, 0.72), 0.08),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        dc.DrawEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 {
+                                    X: 0.38 * s,
+                                    Y: 0.47 * s,
+                                },
+                                radiusX: 0.15 * s,
+                                radiusY: 0.15 * s,
+                            },
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        line(0.62, 0.38, 0.82, 0.38);
+                        line(0.62, 0.56, 0.82, 0.56);
+                        line(0.18, 0.72, 0.18, 0.86);
+                    }
+                    // A drive with its light.
+                    Part::Disk => {
+                        dc.DrawRoundedRectangle(
+                            &rounded(rect(0.1, 0.24, 0.9, 0.76), 0.12),
+                            &ink,
+                            stroke,
+                            None,
+                        );
+                        line(0.1, 0.56, 0.9, 0.56);
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: Vector2 {
+                                    X: 0.74 * s,
+                                    Y: 0.66 * s,
+                                },
+                                radiusX: 0.05 * s,
+                                radiusY: 0.05 * s,
+                            },
+                            &ink,
+                        );
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width: side,
+            height: side,
+        })
+    }
+
+    /// One dot per virtual desktop, the current one filled, the others
+    /// outlined, for the menu bar.
+    pub fn desktops_brush(
+        &self,
+        count: usize,
+        current: usize,
+        scale: f32,
+        ink: Ink,
+    ) -> Result<LabelBrush> {
+        let count = count.clamp(1, 9);
+        let dot = (6.0 * scale).round().max(4.0);
+        let gap = (4.0 * scale).round().max(2.0);
+        let width = count as f32 * dot + (count - 1) as f32 * gap;
+        let height = (16.0 * scale).round();
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            let stroke = (1.1 * scale).max(1.0);
+            // SAFETY: The brush lives for the drawing calls.
+            unsafe {
+                let ink = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                for index in 0..count {
+                    let ellipse = D2D1_ELLIPSE {
+                        point: Vector2 {
+                            X: index as f32 * (dot + gap) + dot / 2.0,
+                            Y: height / 2.0,
+                        },
+                        radiusX: dot / 2.0 - stroke / 2.0,
+                        radiusY: dot / 2.0 - stroke / 2.0,
+                    };
+                    if index == current {
+                        dc.FillEllipse(&ellipse, &ink);
+                    } else {
+                        dc.DrawEllipse(&ellipse, &ink, stroke, None);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width,
+            height,
+        })
+    }
+
     pub fn control_center_brush(&self, scale: f32, ink: Ink) -> Result<LabelBrush> {
         let (width, height) = ((19.0 * scale).round(), (16.0 * scale).round());
         let brush = self.draw(width as u32, height as u32, |dc| {
@@ -1403,6 +1961,292 @@ impl Gfx {
                         },
                         &ink,
                     );
+                }
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width,
+            height,
+        })
+    }
+
+    /// The menu bar's own symbols, drawn as strokes in the bar's ink, in the
+    /// spirit of macOS' symbol icons (our own drawings, no Apple artwork).
+    /// A sparkline of `values` (0 to 100, oldest first) filling `width` by
+    /// `height` pixels: a faint area under a line, as Activity Monitor and
+    /// Stats draw them.
+    pub fn sparkline_brush(
+        &self,
+        values: &[u8],
+        width: f32,
+        height: f32,
+        ink: Ink,
+    ) -> Result<LabelBrush> {
+        let (width, height) = (width.round().max(2.0), height.round().max(2.0));
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            if values.len() < 2 {
+                return Ok(());
+            }
+            let step = width / (values.len() - 1) as f32;
+            let point = |index: usize, value: u8| Vector2 {
+                X: index as f32 * step,
+                Y: height - 0.5 - f32::from(value.min(100)) / 100.0 * (height - 1.0),
+            };
+            // SAFETY: The geometries and brushes live for the calls below.
+            unsafe {
+                let factory = dc.GetFactory()?;
+                let mut faint_color = ink.color();
+                faint_color.a *= 0.22;
+                let faint = dc.CreateSolidColorBrush(&faint_color, None)?;
+                let solid = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                let area = factory.CreatePathGeometry()?;
+                let sink = area.Open()?;
+                sink.BeginFigure(Vector2 { X: 0.0, Y: height }, D2D1_FIGURE_BEGIN_FILLED);
+                for (index, value) in values.iter().enumerate() {
+                    sink.AddLine(point(index, *value));
+                }
+                sink.AddLine(Vector2 {
+                    X: width,
+                    Y: height,
+                });
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                dc.FillGeometry(&area, &faint, None);
+                let line = factory.CreatePathGeometry()?;
+                let sink = line.Open()?;
+                sink.BeginFigure(point(0, values[0]), D2D1_FIGURE_BEGIN_HOLLOW);
+                for (index, value) in values.iter().enumerate().skip(1) {
+                    sink.AddLine(point(index, *value));
+                }
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                sink.Close()?;
+                dc.DrawGeometry(&line, &solid, 1.0, None);
+            }
+            Ok(())
+        })?;
+        Ok(LabelBrush {
+            brush,
+            width,
+            height,
+        })
+    }
+
+    pub fn symbol_brush(&self, symbol: Symbol, scale: f32, ink: Ink) -> Result<LabelBrush> {
+        let (width, height) = match symbol {
+            Symbol::Wifi { .. } => ((18.0 * scale).round(), (14.0 * scale).round()),
+            Symbol::Speaker { .. } => ((20.0 * scale).round(), (14.0 * scale).round()),
+            Symbol::Search => ((15.0 * scale).round(), (15.0 * scale).round()),
+            Symbol::Logo => ((16.0 * scale).round(), (16.0 * scale).round()),
+        };
+        let brush = self.draw(width as u32, height as u32, |dc| {
+            let stroke = (1.6 * scale).max(1.0);
+            // SAFETY: Brushes, stroke styles and geometries live for the
+            // drawing calls below.
+            unsafe {
+                let factory = dc.GetFactory()?;
+                let solid = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                let mut faint_color = ink.color();
+                faint_color.a *= 0.3;
+                let faint = dc.CreateSolidColorBrush(&faint_color, None)?;
+                let round = factory.CreateStrokeStyle(
+                    &D2D1_STROKE_STYLE_PROPERTIES {
+                        startCap: D2D1_CAP_STYLE_ROUND,
+                        endCap: D2D1_CAP_STYLE_ROUND,
+                        dashCap: D2D1_CAP_STYLE_ROUND,
+                        lineJoin: D2D1_LINE_JOIN_ROUND,
+                        miterLimit: 10.0,
+                        dashStyle: D2D1_DASH_STYLE_SOLID,
+                        dashOffset: 0.0,
+                    },
+                    None,
+                )?;
+                // An arc around `center` from `from` to `to` (radians,
+                // clockwise on screen).
+                let arc = |center: Vector2,
+                           radius: f32,
+                           from: f32,
+                           to: f32|
+                 -> Result<ID2D1PathGeometry> {
+                    let path = factory.CreatePathGeometry()?;
+                    let sink = path.Open()?;
+                    let at = |angle: f32| Vector2 {
+                        X: center.X + radius * angle.cos(),
+                        Y: center.Y + radius * angle.sin(),
+                    };
+                    sink.BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: at(to),
+                        size: D2D_SIZE_F {
+                            width: radius,
+                            height: radius,
+                        },
+                        rotationAngle: 0.0,
+                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                        arcSize: D2D1_ARC_SIZE_SMALL,
+                    });
+                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                    sink.Close()?;
+                    Ok(path)
+                };
+                use std::f32::consts::{FRAC_PI_4, PI};
+                match symbol {
+                    Symbol::Wifi { bars, connected } => {
+                        let center = Vector2 {
+                            X: width / 2.0,
+                            Y: height - stroke * 1.2,
+                        };
+                        let step = (height - stroke * 2.0) / 3.0;
+                        for ring in 1..=3_u8 {
+                            let lit = connected && bars >= ring;
+                            let path =
+                                arc(center, step * f32::from(ring), -PI + FRAC_PI_4, -FRAC_PI_4)?;
+                            dc.DrawGeometry(
+                                &path,
+                                if lit { &solid } else { &faint },
+                                stroke,
+                                &round,
+                            );
+                        }
+                        dc.FillEllipse(
+                            &D2D1_ELLIPSE {
+                                point: center,
+                                radiusX: stroke * 0.95,
+                                radiusY: stroke * 0.95,
+                            },
+                            if connected { &solid } else { &faint },
+                        );
+                    }
+                    Symbol::Speaker { level, muted } => {
+                        let middle = height / 2.0;
+                        let body = factory.CreatePathGeometry()?;
+                        let sink = body.Open()?;
+                        let points = [
+                            (1.0, middle - height * 0.17),
+                            (width * 0.2, middle - height * 0.17),
+                            (width * 0.42, middle - height * 0.4),
+                            (width * 0.42, middle + height * 0.4),
+                            (width * 0.2, middle + height * 0.17),
+                            (1.0, middle + height * 0.17),
+                        ];
+                        let point = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
+                        sink.BeginFigure(point(points[0]), D2D1_FIGURE_BEGIN_FILLED);
+                        for next in &points[1..] {
+                            sink.AddLine(point(*next));
+                        }
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        sink.Close()?;
+                        dc.FillGeometry(&body, &solid, None);
+                        let origin = Vector2 {
+                            X: width * 0.36,
+                            Y: middle,
+                        };
+                        if muted {
+                            let (left, right) = (width * 0.58, width * 0.86);
+                            let (top, bottom) = (middle - height * 0.18, middle + height * 0.18);
+                            dc.DrawLine(
+                                point((left, top)),
+                                point((right, bottom)),
+                                &solid,
+                                stroke,
+                                &round,
+                            );
+                            dc.DrawLine(
+                                point((left, bottom)),
+                                point((right, top)),
+                                &solid,
+                                stroke,
+                                &round,
+                            );
+                        } else {
+                            for wave in 1..=3_u8 {
+                                let path = arc(
+                                    origin,
+                                    width * 0.17 * f32::from(wave) + width * 0.05,
+                                    -FRAC_PI_4 * 1.1,
+                                    FRAC_PI_4 * 1.1,
+                                )?;
+                                let lit = level >= wave;
+                                dc.DrawGeometry(
+                                    &path,
+                                    if lit { &solid } else { &faint },
+                                    stroke,
+                                    &round,
+                                );
+                            }
+                        }
+                    }
+                    Symbol::Search => {
+                        let radius = width * 0.32;
+                        let center = Vector2 {
+                            X: radius + stroke,
+                            Y: radius + stroke,
+                        };
+                        dc.DrawEllipse(
+                            &D2D1_ELLIPSE {
+                                point: center,
+                                radiusX: radius,
+                                radiusY: radius,
+                            },
+                            &solid,
+                            stroke,
+                            &round,
+                        );
+                        let reach = radius * std::f32::consts::FRAC_1_SQRT_2;
+                        dc.DrawLine(
+                            Vector2 {
+                                X: center.X + reach,
+                                Y: center.Y + reach,
+                            },
+                            Vector2 {
+                                X: width - stroke,
+                                Y: height - stroke,
+                            },
+                            &solid,
+                            stroke * 1.2,
+                            &round,
+                        );
+                    }
+                    Symbol::Logo => {
+                        // Muelle's mark: a dock (rounded bar) under three
+                        // app tiles. Neutral, not any company's logo.
+                        let tile = width * 0.22;
+                        let gap = width * 0.08;
+                        let total = 3.0 * tile + 2.0 * gap;
+                        let left = (width - total) / 2.0;
+                        let top = height * 0.2;
+                        for index in 0..3 {
+                            let x = left + index as f32 * (tile + gap);
+                            dc.FillRoundedRectangle(
+                                &D2D1_ROUNDED_RECT {
+                                    rect: D2D_RECT_F {
+                                        left: x,
+                                        top,
+                                        right: x + tile,
+                                        bottom: top + tile,
+                                    },
+                                    radiusX: tile * 0.3,
+                                    radiusY: tile * 0.3,
+                                },
+                                &solid,
+                            );
+                        }
+                        let bar_top = top + tile + gap;
+                        dc.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F {
+                                    left: width * 0.06,
+                                    top: bar_top,
+                                    right: width * 0.94,
+                                    bottom: bar_top + height * 0.22,
+                                },
+                                radiusX: height * 0.08,
+                                radiusY: height * 0.08,
+                            },
+                            &solid,
+                        );
+                    }
                 }
             }
             Ok(())
@@ -1542,13 +2386,8 @@ fn draw_image(
     draw_image_in(dc, image, dest, interpolation)
 }
 
-/// Draws `image` stretched over `dest`.
-fn draw_image_in(
-    dc: &ID2D1DeviceContext,
-    image: &IconImage,
-    dest: D2D_RECT_F,
-    interpolation: D2D1_INTERPOLATION_MODE,
-) -> Result<()> {
+/// `image` as a Direct2D bitmap of this device context.
+fn icon_bitmap(dc: &ID2D1DeviceContext, image: &IconImage) -> Result<ID2D1Bitmap1> {
     let properties = D2D1_BITMAP_PROPERTIES1 {
         pixelFormat: D2D1_PIXEL_FORMAT {
             format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -1561,7 +2400,7 @@ fn draw_image_in(
     };
     // SAFETY: `image.bgra` contains `width * height * 4` bytes and the stride is `width * 4`.
     unsafe {
-        let bitmap = dc.CreateBitmap(
+        Ok(dc.CreateBitmap(
             D2D_SIZE_U {
                 width: image.width,
                 height: image.height,
@@ -1569,7 +2408,20 @@ fn draw_image_in(
             Some(image.bgra.as_ptr().cast()),
             image.width * 4,
             &properties,
-        )?;
+        )?)
+    }
+}
+
+/// Draws `image` stretched over `dest`.
+fn draw_image_in(
+    dc: &ID2D1DeviceContext,
+    image: &IconImage,
+    dest: D2D_RECT_F,
+    interpolation: D2D1_INTERPOLATION_MODE,
+) -> Result<()> {
+    let bitmap = icon_bitmap(dc, image)?;
+    // SAFETY: The bitmap belongs to this device context.
+    unsafe {
         dc.DrawBitmap(&bitmap, Some(&dest), 1.0, interpolation, None, None);
     }
     Ok(())

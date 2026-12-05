@@ -11,7 +11,7 @@ use windows::{
         UI::{
             Shell::{
                 IShellItem, IShellItem2, IShellItemImageFactory, SHCreateItemFromParsingName,
-                SHDefExtractIconW, SIIGBF_ICONONLY,
+                SHDefExtractIconW, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
             },
             WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO},
         },
@@ -186,6 +186,24 @@ pub fn item_icon(item: &IShellItem, size: u32) -> Option<IconImage> {
         OwnedBitmap(
             factory
                 .GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY)
+                .ok()?,
+        )
+    };
+    read_pixels(&bitmap)
+}
+
+/// A preview of a shell item as Explorer's large thumbnails show it (a
+/// photo, a video frame, a document's first page), or its icon when it has
+/// none, fitting `size` pixels and keeping its proportions.
+#[must_use]
+pub fn item_thumbnail(item: &IShellItem, size: u32) -> Option<IconImage> {
+    let side = size as i32;
+    // SAFETY: The factory is the item's own; the bitmap is owned from here.
+    let bitmap = unsafe {
+        let factory: IShellItemImageFactory = item.cast().ok()?;
+        OwnedBitmap(
+            factory
+                .GetImage(SIZE { cx: side, cy: side }, SIIGBF_BIGGERSIZEOK)
                 .ok()?,
         )
     };

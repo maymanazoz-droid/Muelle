@@ -10,6 +10,7 @@ import {
   type DockAutoHideSpeed,
   type DockHidingMode,
   type GenieSpeed,
+  type MinimizeEffect,
   type MascotCharacter,
   type IslandStyle,
   type Language,
@@ -17,6 +18,8 @@ import {
   type WindowsPreferences,
   ICON_SIZE,
   DOCK_EDGE_GAP,
+  DOCK_SPACING,
+  DENSITY_SPACING,
   MAX_MAGNIFIED_SIZE,
   checkUpdate,
   defaultConfig,
@@ -45,6 +48,21 @@ import { type SectionId, SectionIcon } from "./icons";
 import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { WeatherSettings } from "./WeatherSettings";
+import {
+  AboutPage,
+  ControlCenterPage,
+  DesktopsPage,
+  QuickLookPage,
+  DynamicWallpaperCard,
+  HotCornersPage,
+  LaunchpadPage,
+  MacosStyleRow,
+  MenuBarMacosRows,
+  TrayIconsCard,
+  MonitorPage,
+  ShortcutsPage,
+  SpotlightPage,
+} from "./FeaturePages";
 import { type Texts, LANGUAGE_OPTIONS, resolveLanguage, textsFor } from "./i18n";
 
 type UpdateState =
@@ -458,11 +476,13 @@ export function App() {
                     onChange={(menuBarAppearance) => update({ menuBarAppearance })}
                   />
                 </SubRow>
+                <MacosStyleRow config={config} texts={t} onChange={update} />
               </Card>
               <WallpaperGallery texts={t} onApplied={(image) => {
                 wallpaperRevision.current += 1;
                 setWallpaper(image);
               }} />
+              <DynamicWallpaperCard config={config} texts={t} onChange={update} />
             </>
           ) : section === "dock" ? (
             <>
@@ -503,8 +523,27 @@ export function App() {
                     { value: "normal", label: t.dockDensityNormal, preview: <DockDensityPreview density="normal" /> },
                     { value: "spacious", label: t.dockDensitySpacious, preview: <DockDensityPreview density="spacious" /> },
                   ]}
-                  onChange={(dockDensity) => update({ dockDensity })}
+                  // A preset sets the two sliders below.
+                  onChange={(dockDensity) => update({ dockDensity, iconSpacing: DENSITY_SPACING[dockDensity][0], dockPadding: DENSITY_SPACING[dockDensity][1] })}
                 />
+                <Row label={t.iconSpacing}>
+                  <Slider
+                    label={t.iconSpacing}
+                    value={config.iconSpacing ?? DENSITY_SPACING[config.dockDensity ?? "normal"][0]}
+                    min={DOCK_SPACING.min}
+                    max={DOCK_SPACING.max}
+                    onChange={(iconSpacing) => update({ iconSpacing })}
+                  />
+                </Row>
+                <Row label={t.dockPadding}>
+                  <Slider
+                    label={t.dockPadding}
+                    value={config.dockPadding ?? DENSITY_SPACING[config.dockDensity ?? "normal"][1]}
+                    min={DOCK_SPACING.min}
+                    max={DOCK_SPACING.max}
+                    onChange={(dockPadding) => update({ dockPadding })}
+                  />
+                </Row>
                 <Row icon={<SettingIcon name="magnification" />} label={t.magnification} hint={t.magnificationHint}>
                   <Toggle
                     label={t.magnification}
@@ -629,6 +668,15 @@ export function App() {
                 </FeatureTiles>
               </Card>
               <Card>
+                <Row icon={<SettingIcon name="trash" />} label={t.warnBeforeEmptyingTrash} hint={t.warnBeforeEmptyingTrashHint}>
+                  <Toggle
+                    label={t.warnBeforeEmptyingTrash}
+                    checked={config.warnBeforeEmptyingTrash ?? true}
+                    onChange={(warnBeforeEmptyingTrash) => update({ warnBeforeEmptyingTrash })}
+                  />
+                </Row>
+              </Card>
+              <Card>
                 <Row icon={<SettingIcon name="folder" />} label={t.shortcutsFolder} hint={config.shortcutsFolder ?? t.shortcutsFolderHint}>
                   <div className="push-group">
                     {config.shortcutsFolder ? (
@@ -653,6 +701,17 @@ export function App() {
                     onChange={(genie) => update({ genie })}
                   />
                 </Row>
+                <SubRow label={t.minimizeEffect} hint={t.minimizeEffectHint} open={config.genie}>
+                  <Segmented<MinimizeEffect>
+                    label={t.minimizeEffect}
+                    value={config.minimizeEffect ?? "genie"}
+                    options={[
+                      { value: "genie", label: t.minimizeEffectGenie },
+                      { value: "scale", label: t.minimizeEffectScale },
+                    ]}
+                    onChange={(minimizeEffect) => update({ minimizeEffect })}
+                  />
+                </SubRow>
                 <SubRow label={t.genieSpeed} open={config.genie} stacked>
                   <VisualChoices<GenieSpeed>
                     label={t.genieSpeed}
@@ -750,8 +809,28 @@ export function App() {
                     </button>
                   </div>
                 </SubRow>
+                <MenuBarMacosRows config={config} texts={t} onChange={update} />
               </Card>
+              <TrayIconsCard config={config} texts={t} onChange={update} />
             </>
+          ) : section === "launchpad" ? (
+            <LaunchpadPage config={config} texts={t} onChange={update} />
+          ) : section === "spotlight" ? (
+            <SpotlightPage config={config} texts={t} onChange={update} />
+          ) : section === "quickLook" ? (
+            <QuickLookPage config={config} texts={t} onChange={update} />
+          ) : section === "controlCenter" ? (
+            <ControlCenterPage config={config} texts={t} onChange={update} />
+          ) : section === "hotCorners" ? (
+            <HotCornersPage config={config} texts={t} onChange={update} />
+          ) : section === "desktops" ? (
+            <DesktopsPage config={config} texts={t} onChange={update} />
+          ) : section === "monitor" ? (
+            <MonitorPage config={config} texts={t} onChange={update} />
+          ) : section === "shortcuts" ? (
+            <ShortcutsPage config={config} texts={t} onChange={update} />
+          ) : section === "about" ? (
+            <AboutPage texts={t} version={version} />
           ) : (
             <>
               <Card>
@@ -850,7 +929,22 @@ function updateHint(t: Texts, state: UpdateState, version: string): string {
   }
 }
 
-const SECTIONS: readonly SectionId[] = ["appearance", "dock", "windows", "menubar", "system"];
+const SECTIONS: readonly SectionId[] = [
+  "appearance",
+  "dock",
+  "windows",
+  "menubar",
+  "launchpad",
+  "spotlight",
+  "quickLook",
+  "controlCenter",
+  "hotCorners",
+  "monitor",
+  "desktops",
+  "shortcuts",
+  "system",
+  "about",
+];
 
 const THEMES: readonly Appearance[] = ["auto", "light", "dark", "frosted", "clear", "liquidGlass"];
 
@@ -885,6 +979,24 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.windows;
     case "menubar":
       return t.menuBar;
+    case "launchpad":
+      return t.launchpadPage;
+    case "spotlight":
+      return t.spotlightPage;
+    case "quickLook":
+      return t.quickLookPage;
+    case "controlCenter":
+      return t.controlCenterPage;
+    case "hotCorners":
+      return t.hotCornersPage;
+    case "monitor":
+      return t.monitorPage;
+    case "desktops":
+      return t.desktopsPage;
+    case "shortcuts":
+      return t.shortcutsPage;
+    case "about":
+      return t.aboutPage;
     case "system":
       return t.system;
   }

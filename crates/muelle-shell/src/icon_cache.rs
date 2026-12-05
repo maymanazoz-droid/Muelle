@@ -78,6 +78,17 @@ impl IconCache {
         // shortcut never shows a stale label.
         let kept = crate::pins::kept_shortcut_for(id);
         let source = kept.as_deref().unwrap_or(id);
+        // A PNG the user put in Muelle's icons folder wins over everything.
+        if variant.is_empty()
+            && let Some(icon) = override_icon(source, size)
+        {
+            return Ok(AppVisual {
+                name: display_name(source),
+                icon,
+                unbadged: None,
+                avatar: None,
+            });
+        }
         // A Store app's logo has a form for light taskbars (see
         // `icons::load_icon`): each theme keeps its own entry.
         let theme = if source.starts_with(crate::tracker::APPS_FOLDER)
@@ -116,6 +127,42 @@ impl IconCache {
         let _ = fs::create_dir_all(&self.folder);
         let _ = fs::write(&path, encode(&visual, stamp));
         Ok(visual)
+    }
+
+    /// The icon and name of `id` if they are already known without asking
+    /// the shell: the user's own PNG, or an entry on disk that is still
+    /// valid. `None` means [`get`](Self::get) would have to load them, which
+    /// loads the shell's extensions into the calling process; Muelle's
+    /// surfaces ask a short-lived helper process for that instead.
+    #[must_use]
+    pub fn cached(&self, id: &str, size: u32) -> Option<AppVisual> {
+        if crate::browser_profiles::Profile::parse(id).is_some() {
+            return None;
+        }
+        let kept = crate::pins::kept_shortcut_for(id);
+        let source = kept.as_deref().unwrap_or(id);
+        if let Some(icon) = override_icon(source, size) {
+            return Some(AppVisual {
+                name: display_name(source),
+                icon,
+                unbadged: None,
+                avatar: None,
+            });
+        }
+        if source == recycle_bin::PARSING_NAME {
+            return None;
+        }
+        let theme = if source.starts_with(crate::tracker::APPS_FOLDER)
+            && crate::system::uses_light_theme()
+        {
+            "|light"
+        } else {
+            ""
+        };
+        let path = self.entry_path(&format!("{source}|{theme}"), size);
+        fs::read(&path)
+            .ok()
+            .and_then(|bytes| decode(&bytes, stamp_of(source)))
     }
 
     fn entry_path(&self, id: &str, size: u32) -> PathBuf {
@@ -277,8 +324,63 @@ fn decode(bytes: &[u8], expected_stamp: u64) -> Option<AppVisual> {
     })
 }
 
+/// The file in `%APPDATA%\Muelle\icons` that replaces the icon of `id`:
+/// the program's file name with `.png` (`code.png` for `C:\...\Code.exe`),
+/// or for a Store app its package name (`microsoft.windowscalculator.png`).
+#[must_use]
+pub fn override_name(id: &str) -> Option<String> {
+    let last = id.rsplit(['\\', '/']).next()?.trim();
+    let stem = match last.split_once('!') {
+        // `Package.Name_publisherid!App`
+        Some((family, _)) => family.split_once('_').map_or(family, |(name, _)| name),
+        None => last
+            .rsplit_once('.')
+            .filter(|(_, extension)| {
+                ["exe", "lnk", "url", "appref-ms"]
+                    .contains(&extension.to_ascii_lowercase().as_str())
+            })
+            .map_or(last, |(stem, _)| stem),
+    };
+    let stem = stem.to_lowercase();
+    let safe = !stem.is_empty()
+        && !stem.starts_with('.')
+        && stem
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._-()".contains(c));
+    safe.then(|| format!("{stem}.png"))
+}
+
+fn override_icon(id: &str, size: u32) -> Option<IconImage> {
+    let folder = PathBuf::from(env::var_os("APPDATA")?)
+        .join("Muelle")
+        .join("icons");
+    let bytes = fs::read(folder.join(override_name(id)?)).ok()?;
+    crate::imagery::decode(&bytes, size, 4096 * 4096)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn override_names_follow_the_program_file() {
+        use super::override_name;
+        assert_eq!(
+            override_name(r"C:\Apps\VS Code\Code.exe").as_deref(),
+            Some("code.png")
+        );
+        assert_eq!(
+            override_name(r"C:\Users\me\Desktop\Notes.lnk").as_deref(),
+            Some("notes.png")
+        );
+        assert_eq!(
+            override_name("shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App")
+                .as_deref(),
+            Some("microsoft.windowscalculator.png")
+        );
+        assert_eq!(override_name(r"C:\a\.."), None);
+        assert_eq!(override_name("C:"), None);
+        assert_eq!(override_name(""), None);
+    }
+
     use super::*;
 
     fn sample() -> AppVisual {

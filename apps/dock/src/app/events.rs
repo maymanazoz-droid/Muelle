@@ -16,10 +16,10 @@ use windows::Win32::{
             EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, HMENU, KillTimer, MA_ACTIVATE,
             MA_NOACTIVATE, OBJID_WINDOW, PostMessageW, PostQuitMessage, SPI_SETDESKWALLPAPER,
             SetTimer, WM_CAPTURECHANGED, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-            WM_DWMCOLORIZATIONCOLORCHANGED, WM_INITMENUPOPUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
-            WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_RBUTTONUP,
-            WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK,
-            WTS_SESSION_UNLOCK,
+            WM_DWMCOLORIZATIONCOLORCHANGED, WM_HOTKEY, WM_INITMENUPOPUP, WM_LBUTTONDOWN,
+            WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+            WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER, WM_WTSSESSION_CHANGE,
+            WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
         },
     },
 };
@@ -131,6 +131,17 @@ pub(super) fn with_app_value<T: Default>(
 pub fn menu_bar_clicked(x: f32, y: f32) {
     with_app_then("barra superior", |app| {
         if let Some(bar) = &mut app.menubar {
+            if let Some((action, anchor)) = bar.bar_menu_at(x, y) {
+                bar.dismiss_island(&app.gfx)?;
+                return Ok(Some(Outside::BarMenu {
+                    gfx: app.gfx.clone(),
+                    action,
+                    anchor,
+                    front: bar.front_window(),
+                    app_name: bar.app_name().to_owned(),
+                    windows: app.windows.iter().map(|window| window.hwnd).collect(),
+                }));
+            }
             if let Some(anchor) = bar.input_switcher_anchor(x, y) {
                 bar.dismiss_island(&app.gfx)?;
                 return Ok(Some(Outside::InputMenu {
@@ -140,6 +151,9 @@ pub fn menu_bar_clicked(x: f32, y: f32) {
                 }));
             }
             bar.click(&app.gfx, x, y)?;
+            if let Some(surface) = bar.take_surface() {
+                return Ok(Some(Outside::Surface(surface)));
+            }
         }
         Ok(None)
     });
@@ -188,6 +202,17 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
                         bar.progress_tick(&gfx)?;
                     }
                     if !seek && !volume {
+                        if let Some((action, anchor)) = bar.bar_menu_at(x, y) {
+                            bar.dismiss_island(&gfx)?;
+                            return Ok(Some(Outside::BarMenu {
+                                gfx: gfx.clone(),
+                                action,
+                                anchor,
+                                front: bar.front_window(),
+                                app_name: bar.app_name().to_owned(),
+                                windows: Vec::new(),
+                            }));
+                        }
                         if let Some(anchor) = bar.input_switcher_anchor(x, y) {
                             bar.dismiss_island(&gfx)?;
                             return Ok(Some(Outside::InputMenu {
@@ -197,6 +222,9 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
                             }));
                         }
                         bar.click(&gfx, x, y)?;
+                        if let Some(surface) = bar.take_surface() {
+                            return Ok(Some(Outside::Surface(surface)));
+                        }
                     }
                 }
                 MirrorEvent::CaptureLost => {
@@ -570,6 +598,31 @@ pub(super) unsafe extern "system" fn wndproc(
             }
             with_app("iconos del shell", App::assets_ready);
         }
+        WM_HOTKEY if w.0 == crate::shortcuts::SPOTLIGHT_HOTKEY => {
+            with_app_then("spotlight", |_| {
+                Ok(Some(Outside::Surface(crate::surfaces::Surface::Spotlight)))
+            });
+        }
+        crate::switcher::OPEN => with_app_then("selector de apps", |_| {
+            Ok(Some(Outside::Surface(crate::surfaces::Surface::Switcher(
+                w.0 == 1,
+            ))))
+        }),
+        crate::surfaces::OPEN => with_app_then("abrir superficie", |_| {
+            Ok(crate::surfaces::from_code(w.0).map(Outside::Surface))
+        }),
+        crate::switcher::QUICK_LOOK => with_app_then("vista rápida", |_| {
+            Ok(Some(Outside::Surface(crate::surfaces::Surface::QuickLook(
+                w.0 as isize,
+            ))))
+        }),
+        crate::shortcuts::CORNER_FIRED => with_app_then("esquina activa", |app| {
+            let Some(corner) = crate::shortcuts::corner_from(w.0) else {
+                return Ok(None);
+            };
+            let action = crate::shortcuts::action_for(&app.config.hot_corners, corner);
+            Ok(crate::shortcuts::perform(hwnd, action).map(Outside::Surface))
+        }),
         WM_MOUSEMOVE => with_app("movimiento del ratón", App::on_mouse_move),
         WM_MOUSELEAVE => with_app("salida del ratón", App::on_tracked_mouse_leave),
         MENU_BAR_START => with_app("barra superior", App::start_menu_bar),
@@ -623,6 +676,13 @@ pub(super) unsafe extern "system" fn wndproc(
             }
         }
         WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            if msg == WM_SETTINGCHANGE && hwnd == main_window() {
+                // Light or dark mode may have changed: its wallpaper follows.
+                with_app("fondo dinámico", |app| {
+                    crate::dynamic_wallpaper::sync(&app.config);
+                    Ok(())
+                });
+            }
             with_app("entorno del popup del clima", |app| {
                 app.weather_environment_changed(matches!(msg, WM_DISPLAYCHANGE | WM_DPICHANGED));
                 Ok(())
@@ -726,6 +786,9 @@ pub(super) unsafe extern "system" fn wndproc(
             with_app("pausar mascota", |app| {
                 app.companion_locked(true);
                 app.weather_locked(true);
+                if let Some(bar) = &mut app.menubar {
+                    bar.set_session_locked(true);
+                }
                 Ok(())
             });
         }
@@ -733,6 +796,9 @@ pub(super) unsafe extern "system" fn wndproc(
             with_app("desbloqueo", |app| {
                 app.companion_locked(false);
                 app.weather_locked(false);
+                if let Some(bar) = &mut app.menubar {
+                    bar.set_session_locked(false);
+                }
                 app.weather_resumed()?;
                 app.arm_welcome();
                 Ok(())

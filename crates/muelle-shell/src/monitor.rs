@@ -1,9 +1,13 @@
 //! CPU, memory and network speed for the menu bar's system monitor (issue
 //! #64), as iStat Menus or Stats show them on macOS.
 //!
-//! Each reading is three cheap kernel queries: no performance counters, no
-//! process list, no thread of its own. The caller samples only while the
-//! option is on and the bar is on screen.
+//! Each reading is three cheap kernel queries: no process list, no thread
+//! of its own. Disks add one query each and the GPU a performance-counter
+//! query; both are opened only while they are shown. The caller samples
+//! only while the option is on and the bar is on screen.
+
+mod disk;
+mod gpu;
 
 use std::time::Instant;
 
@@ -30,6 +34,20 @@ pub struct Reading {
     /// Bytes per second received and sent by the network adapters.
     pub down: Option<u64>,
     pub up: Option<u64>,
+    /// The busiest GPU engine's use, 0 to 100, while the GPU is sampled.
+    pub gpu: Option<u8>,
+    /// The busiest disk's active time, 0 to 100, and bytes per second read
+    /// and written by all disks, while disks are sampled.
+    pub disk: Option<u8>,
+    pub disk_read: Option<u64>,
+    pub disk_write: Option<u64>,
+}
+
+/// What a sampler reads beyond CPU, memory and network.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Extras {
+    pub gpu: bool,
+    pub disk: bool,
 }
 
 /// Counters at one moment; the reading is the change between two of them.
@@ -41,24 +59,48 @@ struct Totals {
     cpu: Option<(u64, u64)>,
     /// Bytes received and sent since the adapters started.
     network: Option<(u64, u64)>,
+    disks: Option<disk::DiskTotals>,
 }
 
 /// Turns counters into rates between consecutive calls.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Sampler {
     last: Option<Totals>,
+    disks: Option<disk::Disks>,
+    gpu: Option<gpu::Gpu>,
+}
+
+impl std::fmt::Debug for Sampler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sampler")
+            .field("disks", &self.disks.is_some())
+            .field("gpu", &self.gpu.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Sampler {
-    /// Takes a sample. The first one has no CPU or network values yet.
+    /// A sampler that also reads the GPU or the disks.
+    #[must_use]
+    pub fn with(extras: Extras) -> Self {
+        Self {
+            last: None,
+            disks: extras.disk.then(disk::Disks::open),
+            gpu: extras.gpu.then(gpu::Gpu::open).flatten(),
+        }
+    }
+
+    /// Takes a sample. The first one has no CPU, network or disk values yet.
     pub fn sample(&mut self) -> Reading {
         let now = Totals {
             at: Instant::now(),
             cpu: cpu_times(),
             network: network_bytes(),
+            disks: self.disks.as_ref().and_then(disk::Disks::totals),
         };
         let reading = Reading {
             memory: memory_load(),
+            gpu: self.gpu.as_ref().and_then(gpu::Gpu::sample),
             ..self
                 .last
                 .map_or_else(Reading::default, |last| between(&last, &now))
@@ -94,11 +136,15 @@ fn between(last: &Totals, now: &Totals) -> Reading {
             )
         },
     );
+    let disks = last.disks.zip(now.disks);
     Reading {
         cpu,
-        memory: None,
         down,
         up,
+        disk: disks.and_then(|(then, now)| disk::activity(&then, &now)),
+        disk_read: disks.and_then(|(then, now)| rate(then.read, now.read, seconds)),
+        disk_write: disks.and_then(|(then, now)| rate(then.written, now.written, seconds)),
+        ..Reading::default()
     }
 }
 

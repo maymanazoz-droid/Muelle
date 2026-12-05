@@ -153,6 +153,7 @@ impl App {
             removing: false,
             merge: None,
             from_group: true,
+            from_launchpad: false,
         });
         self.refresh()?;
         if let Some(stage) = &self.stage {

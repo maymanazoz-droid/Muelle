@@ -29,6 +29,10 @@ pub(super) fn explorer_id() -> String {
 /// Saved settings or, on first launch, the defaults with the apps pinned to
 /// the Windows taskbar.
 pub(super) fn load_config() -> Config {
+    crate::safe_mode::effective(load_saved_config())
+}
+
+fn load_saved_config() -> Config {
     let path = muelle_config::default_path();
     match muelle_config::load(&path) {
         Ok(Some(config)) => config,
@@ -163,6 +167,7 @@ impl App {
     }
 
     pub(super) fn apply_saved_config(&mut self, saved: Config) -> Result<()> {
+        let saved = crate::safe_mode::effective(saved);
         // Pinned and recent apps belong to the dock; the settings app only
         // changes the rest.
         let config = Config {
@@ -194,6 +199,16 @@ impl App {
             return self.refresh_dock();
         }
         self.stop_mascot();
+        if config.launchpad != self.config.launchpad
+            || config.macos_style != self.config.macos_style
+        {
+            // The first button's icon and label change.
+            self.assets.remove(super::START_ID);
+        }
+        if config.icon_plates != self.config.icon_plates {
+            // Every app icon is drawn again, on a plate or without one.
+            self.assets_for = None;
+        }
         if config.language != self.config.language {
             strings::set_language(config.language);
             // Labels are drawn text: redraw them in the new language.
@@ -201,6 +216,8 @@ impl App {
         }
         // The dock and the menu bar key their looks on it: `refresh` redraws both.
         crate::appearance::set(config.appearance);
+        crate::tokens::set_macos_style(config.macos_style);
+        crate::tokens::set_icon_plates(config.icon_plates);
         crate::appearance::set_menu_bar(config.menu_bar_appearance);
         if !config.genie {
             self.restore_transitions();
@@ -217,7 +234,12 @@ impl App {
         let greet = config.mascot
             && config.mascot_always_visible
             && !(self.config.mascot && self.config.mascot_always_visible);
+        if config.dynamic_wallpaper != self.config.dynamic_wallpaper {
+            crate::dynamic_wallpaper::reset();
+        }
         self.config = config;
+        crate::shortcuts::sync(super::lifecycle::main_window(), &self.config);
+        crate::dynamic_wallpaper::sync(&self.config);
         if greet {
             self.greet_companion();
         }
@@ -352,6 +374,17 @@ impl App {
             island_style: self.config.menu_bar_island_style,
             notifications: self.config.menu_bar_notifications,
             system_monitor: self.config.menu_bar_system_monitor,
+            monitor_items: self.config.menu_bar_monitor_items,
+            monitor_style: self.config.menu_bar_monitor_style,
+            logo: self.config.menu_bar_logo_menu,
+            app_menus: self.config.menu_bar_app_menus,
+            windows_buttons: self.config.menu_bar_windows_buttons,
+            tray_overflow: self.config.menu_bar_tray_overflow,
+            tray_show_all: self.config.menu_bar_tray_show_all,
+            own_panels: self.config.control_center,
+            calendar: self.config.clock_calendar,
+            spotlight: self.config.spotlight,
+            desktops: self.config.menu_bar_desktops,
         };
         if !self.config.menu_bar {
             self.menubar = None;
@@ -446,6 +479,7 @@ impl App {
         match &mut self.menubar {
             Some(bar) => {
                 bar.set_app_name(&self.gfx, name)?;
+                bar.set_front_window(&self.gfx, front)?;
                 bar.set_active_display(&self.gfx, display)
             }
             None => Ok(()),
@@ -460,6 +494,8 @@ fn dock_geometry_only(previous: &Config, next: &Config) -> bool {
             magnified_size: next.magnified_size,
             magnification: next.magnification,
             dock_density: next.dock_density,
+            icon_spacing: next.icon_spacing,
+            dock_padding: next.dock_padding,
             dock_edge_gap: next.dock_edge_gap,
             ..previous.clone()
         }

@@ -6,7 +6,7 @@ use muelle_config::IslandStyle;
 use muelle_shell::{accessories::Kind as AccessoryKind, status::Network};
 use std::sync::Arc;
 use windows::{
-    UI::Composition::{SpriteVisual, VisualCollection},
+    UI::Composition::{CompositionBrush, SpriteVisual, VisualCollection},
     Win32::Foundation::RECT,
     core::Interface,
 };
@@ -14,15 +14,15 @@ use windows_numerics::{Vector2, Vector3};
 
 use crate::{
     appearance,
-    gfx::{Gfx, Ink, LabelBrush},
+    gfx::{Gfx, Ink, LabelBrush, Symbol},
     media,
     scene::Theme,
 };
 
 use super::{
     Action, HEIGHT, HIT_SLOP, ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit,
-    Look, MONITOR_COLUMN_GAP, MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS,
-    PANEL_SHADOW_MARGIN, SIDE_MARGIN, Span,
+    Look, MENU_GAP, MONITOR_COLUMN_GAP, MONITOR_FONT, MONITOR_GRAPH_WIDTH, MONITOR_ICON,
+    MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN, SIDE_MARGIN, Span,
     controls::{volume_popover_layout, volume_span_under},
     glyph,
     island::{
@@ -96,6 +96,14 @@ impl MenuBar {
         self.zones.clear();
         let mut left_end = px(SIDE_MARGIN);
         let slop = px(HIT_SLOP);
+        // The logo that opens the system menu, as the Apple menu does.
+        if look.widgets.logo {
+            let logo = gfx.symbol_brush(Symbol::Logo, scale, ink)?;
+            place(&layers, &logo, left_end)?;
+            self.zones
+                .push((0.0, left_end + logo.width + slop, Action::Logo));
+            left_end += logo.width + px(MENU_GAP);
+        }
         if !look.app_name.is_empty() {
             let name = gfx.text_brush_fitted(
                 &look.app_name,
@@ -105,50 +113,130 @@ impl MenuBar {
                 ink,
                 px(220.0).min(width * 0.22),
             )?;
-            let visual = place(&layers, &name, px(SIDE_MARGIN))?;
+            let visual = place(&layers, &name, left_end)?;
             if look.dim_app {
                 visual.SetOpacity(0.45)?;
             }
+            if look.widgets.app_menus {
+                self.zones.push((
+                    left_end - slop,
+                    left_end + name.width + slop,
+                    Action::AppMenu(0),
+                ));
+            }
             left_end += name.width;
+            // The app's own menus, in regular weight, up to a third of the bar.
+            let limit = width * 0.38;
+            for (index, title) in look.menus.iter().enumerate() {
+                let item = gfx.text_brush_sized(title, scale, 13.0, false, ink)?;
+                let left = left_end + px(MENU_GAP);
+                if left + item.width > limit {
+                    break;
+                }
+                let visual = place(&layers, &item, left)?;
+                if look.dim_app {
+                    visual.SetOpacity(0.45)?;
+                }
+                self.zones.push((
+                    left - px(MENU_GAP) / 2.0,
+                    left + item.width + px(MENU_GAP) / 2.0,
+                    Action::AppMenu(index + 1),
+                ));
+                left_end = left + item.width;
+            }
         }
 
-        if let Some(lines) = &look.monitor {
-            let brushes = lines
+        if let Some(columns) = &look.monitor {
+            let brushes = columns
                 .iter()
-                .map(|line| gfx.text_brush_sized(line, scale, MONITOR_FONT, false, ink))
+                .map(|column| {
+                    column
+                        .lines
+                        .iter()
+                        .map(|line| gfx.text_brush_sized(line, scale, MONITOR_FONT, false, ink))
+                        .collect::<Result<Vec<_>>>()
+                })
                 .collect::<Result<Vec<_>>>()?;
-            if self.monitor_widths.0 != scale {
-                self.monitor_widths = (scale, [0.0; 2]);
+            // Columns keep their widest size at this scale, so digits that
+            // change width do not shift the bar every two seconds.
+            if self.monitor_widths.0 != scale || self.monitor_widths.1.len() != columns.len() {
+                self.monitor_widths = (scale, vec![0.0; columns.len()]);
             }
-            for (column, pair) in brushes.chunks(2).enumerate() {
-                let widest = pair.iter().map(|brush| brush.width).fold(0.0, f32::max);
+            let icon_side = px(MONITOR_ICON);
+            let icon_gap = px(3.0);
+            for (column, lines) in brushes.iter().enumerate() {
+                let mut widest = lines.iter().map(|brush| brush.width).fold(0.0, f32::max);
+                if columns[column].graph.is_some() {
+                    widest = widest.max(px(MONITOR_GRAPH_WIDTH));
+                }
+                if columns[column].icon.is_some() {
+                    widest += icon_side + icon_gap;
+                }
                 self.monitor_widths.1[column] = self.monitor_widths.1[column].max(widest);
             }
-            let widths = self.monitor_widths.1;
+            let widths = self.monitor_widths.1.clone();
             let zone_left = left_end + px(ITEM_GAP);
             let mut left = zone_left;
-            for column in 0..2 {
-                for (row, brush) in brushes[column * 2..column * 2 + 2].iter().enumerate() {
-                    let top = if row == 0 {
-                        height / 2.0 - brush.height + px(MONITOR_TUCK)
-                    } else {
-                        height / 2.0 - px(MONITOR_TUCK)
+            let put = |brush: &CompositionBrush, x: f32, y: f32, w: f32, h: f32| -> Result<()> {
+                let visual = c.CreateSpriteVisual()?;
+                visual.SetSize(Vector2 { X: w, Y: h })?;
+                visual.SetOffset(Vector3 {
+                    X: x.round(),
+                    Y: y.round(),
+                    Z: 0.0,
+                })?;
+                visual.SetBrush(brush)?;
+                layers.InsertAtTop(&visual)?;
+                Ok(())
+            };
+            for (column, lines) in brushes.iter().enumerate() {
+                let graph = columns[column].graph.as_ref();
+                let rows = lines.len() + usize::from(graph.is_some());
+                let mut text_left = left;
+                if let Some(series) = columns[column].icon {
+                    let part = match series {
+                        super::monitor::Series::Cpu => crate::gfx::Part::Processor,
+                        super::monitor::Series::Memory => crate::gfx::Part::Memory,
+                        super::monitor::Series::Gpu => crate::gfx::Part::Graphics,
+                        super::monitor::Series::Disk => crate::gfx::Part::Disk,
                     };
-                    let visual = c.CreateSpriteVisual()?;
-                    visual.SetSize(Vector2 {
-                        X: brush.width,
-                        Y: brush.height,
-                    })?;
-                    visual.SetOffset(Vector3 {
-                        X: left.round(),
-                        Y: top.round(),
-                        Z: 0.0,
-                    })?;
-                    visual.SetBrush(&brush.brush)?;
-                    layers.InsertAtTop(&visual)?;
+                    let icon = gfx.part_brush(part, icon_side, ink)?;
+                    put(
+                        &icon.brush.cast()?,
+                        left,
+                        (height - icon.height) / 2.0,
+                        icon.width,
+                        icon.height,
+                    )?;
+                    text_left += icon.width + icon_gap;
+                }
+                for (row, brush) in lines.iter().enumerate() {
+                    let top = match (rows, row) {
+                        (1, _) => (height - brush.height) / 2.0,
+                        (_, 0) => height / 2.0 - brush.height + px(MONITOR_TUCK),
+                        _ => height / 2.0 - px(MONITOR_TUCK),
+                    };
+                    put(
+                        &brush.brush.cast()?,
+                        text_left,
+                        top,
+                        brush.width,
+                        brush.height,
+                    )?;
+                }
+                if let Some(values) = graph {
+                    let graph_height = (height / 2.0 - px(MONITOR_TUCK) - px(3.0)).max(px(6.0));
+                    let brush = gfx.sparkline_brush(values, widths[column], graph_height, ink)?;
+                    put(
+                        &brush.brush.cast()?,
+                        left,
+                        height / 2.0 + px(1.0),
+                        brush.width,
+                        brush.height,
+                    )?;
                 }
                 left += widths[column];
-                if column == 0 {
+                if column + 1 < brushes.len() {
                     left += px(MONITOR_COLUMN_GAP);
                 }
             }
@@ -185,8 +273,11 @@ impl MenuBar {
                 items.push((symbol(&[(glyph, 1.0)])?, action));
             }
         }
-        if status.buttons.search {
-            items.push((symbol(&[(glyph::SEARCH, 1.0)])?, Action::Search));
+        if look.widgets.spotlight || status.buttons.search {
+            items.push((
+                gfx.symbol_brush(Symbol::Search, scale, ink)?,
+                Action::Search,
+            ));
         }
         if status.bluetooth_on {
             items.push((symbol(&[(glyph::BLUETOOTH, 1.0)])?, Action::Bluetooth));
@@ -194,6 +285,21 @@ impl MenuBar {
         // The control center already opens all of quick settings: the network
         // icon goes straight to the list of networks (issue #55).
         match status.network {
+            Network::Wifi { bars, has_internet }
+                if crate::tokens::macos_style() && has_internet =>
+            {
+                items.push((
+                    gfx.symbol_brush(
+                        Symbol::Wifi {
+                            bars: bars.min(3),
+                            connected: true,
+                        },
+                        scale,
+                        ink,
+                    )?,
+                    Action::Network,
+                ));
+            }
             Network::Wifi { bars, has_internet } => {
                 items.push((
                     gfx.wifi_brush(bars, has_internet, scale, ink)?,
@@ -210,7 +316,21 @@ impl MenuBar {
                 items.push((symbol(&[(glyph::AIRPLANE, 1.0)])?, Action::Network));
             }
         }
-        if let Some(volume) = status.volume {
+        if let Some(volume) = status.volume
+            && crate::tokens::macos_style()
+        {
+            items.push((
+                gfx.symbol_brush(
+                    Symbol::Speaker {
+                        level: volume.level.min(3),
+                        muted: volume.muted,
+                    },
+                    scale,
+                    ink,
+                )?,
+                Action::Sound,
+            ));
+        } else if let Some(volume) = status.volume {
             let speaker = if volume.muted {
                 glyph::MUTE
             } else {
@@ -249,7 +369,12 @@ impl MenuBar {
                 Action::InputLanguage,
             ));
         }
-        for icon in look.tray.icons().iter().rev() {
+        let shown_hidden: &[crate::tray::Icon] = if look.widgets.tray_show_all {
+            look.tray.hidden()
+        } else {
+            &[]
+        };
+        for icon in look.tray.icons().iter().chain(shown_hidden).rev() {
             let side = px(16.0);
             items.push((
                 LabelBrush {
@@ -260,14 +385,34 @@ impl MenuBar {
                 Action::TrayIcon(icon.id),
             ));
         }
+        // Muelle's chevron for the icons Windows hides, left of those shown.
+        if look.widgets.tray_overflow
+            && !look.widgets.tray_show_all
+            && !look.tray.hidden().is_empty()
+        {
+            items.push((
+                symbol(&[(glyph::TRAY_OVERFLOW, 1.0)])?,
+                Action::TrayOverflow,
+            ));
+        }
         // The notification area (antivirus, OneDrive, apps in the background)
         // lives only in the hidden taskbar; this arrow opens its flyout.
-        items.push((symbol(&[(glyph::HIDDEN_ICONS, 1.0)])?, Action::HiddenIcons));
-        if status.buttons.task_view {
+        let windows_buttons = look.widgets.windows_buttons;
+        if windows_buttons {
+            items.push((symbol(&[(glyph::HIDDEN_ICONS, 1.0)])?, Action::HiddenIcons));
+        }
+        if windows_buttons && status.buttons.task_view {
             items.push((symbol(&[(glyph::TASK_VIEW, 1.0)])?, Action::TaskView));
         }
-        if status.buttons.widgets {
+        if windows_buttons && status.buttons.widgets {
             items.push((symbol(&[(glyph::WIDGETS, 1.0)])?, Action::Widgets));
+        }
+        let (desktop, desktops) = status.desktops;
+        if look.widgets.desktops && desktops >= 2 {
+            items.push((
+                gfx.desktops_brush(desktops.into(), desktop.into(), scale, ink)?,
+                Action::Desktops,
+            ));
         }
         let mut speaker = None;
         for (index, (item, action)) in items.iter().enumerate() {

@@ -6,8 +6,8 @@ use windows::Win32::{
         Common::ITEMIDLIST, FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, SHCNE_CREATE, SHCNE_DELETE,
         SHCNE_RENAMEITEM, SHCNE_UPDATEDIR, SHCNE_UPDATEIMAGE, SHCNE_UPDATEITEM,
         SHCNRF_InterruptLevel, SHCNRF_ShellLevel, SHChangeNotifyDeregister, SHChangeNotifyEntry,
-        SHChangeNotifyRegister, SHEmptyRecycleBinW, SHGetKnownFolderIDList, SHQUERYRBINFO,
-        SHQueryRecycleBinW,
+        SHChangeNotifyRegister, SHERB_NOCONFIRMATION, SHEmptyRecycleBinW, SHGetKnownFolderIDList,
+        SHQUERYRBINFO, SHQueryRecycleBinW,
     },
 };
 
@@ -111,19 +111,30 @@ fn parse_icon_location(text: &str) -> Option<(String, i32)> {
 
 #[must_use]
 pub fn has_items() -> bool {
+    item_count() > 0
+}
+
+/// How many items the recycle bin holds, on every drive.
+#[must_use]
+pub fn item_count() -> u64 {
     let mut info = SHQUERYRBINFO {
         cbSize: size_of::<SHQUERYRBINFO>() as u32,
         ..Default::default()
     };
     // SAFETY: The structure has its size initialized; `None` means all drives.
-    unsafe { SHQueryRecycleBinW(None, &mut info) }.is_ok() && info.i64NumItems > 0
+    if unsafe { SHQueryRecycleBinW(None, &mut info) }.is_err() {
+        return 0;
+    }
+    u64::try_from(info.i64NumItems).unwrap_or(0)
 }
 
-/// Empties the recycle bin using the native confirmation and progress UI.
+/// Empties the recycle bin with Windows' progress and sound but without
+/// its question: the dock asked first, in its own sheet, when the user
+/// wants to be asked.
 pub fn empty(owner: HWND) {
-    // SAFETY: `owner` is an optional owner window; cancellation is handled by the shell.
+    // SAFETY: `owner` is an optional owner window.
     unsafe {
-        let _ = SHEmptyRecycleBinW(Some(owner), None, 0);
+        let _ = SHEmptyRecycleBinW(Some(owner), None, SHERB_NOCONFIRMATION);
     }
 }
 

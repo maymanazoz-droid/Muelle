@@ -68,7 +68,14 @@ pub struct Config {
     pub dock_monitor: Option<String>,
     /// Distance from the chosen screen edge, in logical pixels.
     pub dock_edge_gap: u32,
+    /// A preset for the two below; choosing one in Settings sets them.
     pub dock_density: DockDensity,
+    /// Space between dock icons, logical pixels (0-24); `None` follows
+    /// `dock_density` (12 at Normal).
+    pub icon_spacing: Option<u32>,
+    /// Space between the icons and the dock's edge, logical pixels (0-24);
+    /// `None` follows `dock_density` (9 at Normal).
+    pub dock_padding: Option<u32>,
     pub dock_auto_hide_speed: DockAutoHideSpeed,
     pub show_start: bool,
     pub show_trash: bool,
@@ -80,6 +87,9 @@ pub struct Config {
     pub genie: bool,
     /// How long the genie takes (issue #27). `Normal` is the original speed.
     pub genie_speed: GenieSpeed,
+    /// How a window goes into the dock: the genie, or a plain scale of its
+    /// live picture, as macOS offers (System Settings → Desktop & Dock).
+    pub minimize_effect: MinimizeEffect,
     /// Minimized windows get a live thumbnail in the right section of the
     /// dock. Off by default: they go into their app's icon instead.
     pub show_minimized: bool,
@@ -118,6 +128,11 @@ pub struct Config {
     /// default: off, nothing is sampled; on, every 2 s only while the bar
     /// is on screen.
     pub menu_bar_system_monitor: bool,
+    /// Which readings the system monitor shows. The GPU and disks are read
+    /// only while shown.
+    pub menu_bar_monitor_items: MonitorItems,
+    /// How the system monitor draws them.
+    pub menu_bar_monitor_style: MonitorStyle,
     /// The menu bar on every display, as macOS draws it, not only on the
     /// primary one. On by default; the other displays show the same bar,
     /// with the app name dimmed where that app is not.
@@ -167,10 +182,67 @@ pub struct Config {
     /// A theme of its own for the menu bar and its menus and panels (issue
     /// #54). `None`, the default, gives it the dock's `appearance`.
     pub menu_bar_appearance: Option<Appearance>,
+    /// A wallpaper for light mode and one for dark, which the dock puts on
+    /// the desktop when Windows changes between them, as macOS' automatic
+    /// desktop pictures do. `None`, the default, leaves the wallpaper alone.
+    pub dynamic_wallpaper: Option<DynamicWallpaper>,
     /// A folder shown at the right of the dock whose contents open as a
     /// menu, with a submenu for each folder inside, like a Windows 10 taskbar
     /// toolbar. Only one: the user arranges the folder as they like.
     pub shortcuts_folder: Option<String>,
+    /// macOS proportions for everything Muelle draws: continuous corners,
+    /// a hairline rim instead of the bright glass edge, macOS spacing. Off
+    /// gives back the previous Muelle look.
+    pub macos_style: bool,
+    /// The dock's first button shows a Launchpad icon and opens Muelle's
+    /// Launchpad; off, it is the Windows logo and opens Start.
+    pub launchpad: bool,
+    /// Icons that are not already tiles sit on a light rounded square, as
+    /// macOS shows them since Big Sur, in the dock and in Launchpad.
+    pub icon_plates: bool,
+    /// Alt+Tab shows the macOS app switcher, one icon per app, instead of
+    /// Windows' window switcher. Off by default: it takes over a key every
+    /// Windows user knows.
+    pub app_switcher: bool,
+    /// Space in File Explorer's file list shows a large preview of the
+    /// selected file, as Quick Look does in Finder; Space or Esc closes it.
+    /// Off by default: it takes over a key Explorer users may type.
+    pub quick_look: bool,
+    /// Apps the user hid from Launchpad (right-click an app there), by id;
+    /// Settings lists them to show them again.
+    pub launchpad_hidden: Vec<String>,
+    /// Emptying the Trash from the dock asks first, in Muelle's own sheet.
+    pub warn_before_emptying_trash: bool,
+    /// Dots in the menu bar for Windows' virtual desktops, the current one
+    /// filled, when there are two or more; a click lists them to switch.
+    pub menu_bar_desktops: bool,
+    /// The menu bar starts with a logo that opens a system menu (About this
+    /// PC, Settings, Sleep, Restart, Shut Down, Lock).
+    pub menu_bar_logo_menu: bool,
+    /// The menu bar shows the menus of the app in front, after its name:
+    /// its real menus when it has a classic Win32 menu, otherwise generic
+    /// ones that send the usual keyboard shortcuts.
+    pub menu_bar_app_menus: bool,
+    /// Task View, Widgets and the hidden-icons arrow in the menu bar. Off by
+    /// default, as macOS has none of them.
+    pub menu_bar_windows_buttons: bool,
+    /// A chevron before the status items opens the notification icons
+    /// Windows hides (the taskbar's "^"), in Muelle's own popover.
+    pub menu_bar_tray_overflow: bool,
+    /// Every notification icon that is there shows in the menu bar, hidden
+    /// ones too; the chevron then has nothing to open and does not show.
+    pub menu_bar_tray_show_all: bool,
+    /// Battery, Wi-Fi, volume and Control Center open Muelle's own panels;
+    /// off, they open the Windows flyouts.
+    pub control_center: bool,
+    /// The clock opens a calendar panel (unless `menu_bar_clock_target` is set).
+    pub clock_calendar: bool,
+    /// What resting the pointer in each screen corner does.
+    pub hot_corners: HotCorners,
+    /// A centered search bar for apps, settings, files and math.
+    pub spotlight: bool,
+    /// Its global shortcut, such as `Alt+Space` or `Ctrl+Space`.
+    pub spotlight_hotkey: String,
     // Retired switches, whose saved values are ignored: the attention
     // indicator follows Windows' own "Show badges on taskbar apps"; icons
     // always bounce for attention; window previews always have a close
@@ -229,6 +301,17 @@ pub enum GenieSpeed {
     #[default]
     #[serde(other)]
     Fast,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MinimizeEffect {
+    /// The window's picture shrinks straight into its slot.
+    Scale,
+    /// Also what an unknown value from a newer version reads as.
+    #[default]
+    #[serde(other)]
+    Genie,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,6 +424,8 @@ pub enum Appearance {
 
 pub const ICON_SIZE_RANGE: (u32, u32) = (24, 96);
 pub const DOCK_EDGE_GAP_RANGE: (u32, u32) = (0, 32);
+/// The largest icon spacing or dock padding, logical pixels.
+pub const DOCK_SPACING_MAX: u32 = 24;
 pub const MAX_MAGNIFIED_SIZE: u32 = 160;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -491,6 +576,17 @@ impl Config {
         }
     }
 
+    /// The dock's icon spacing and padding, logical pixels: the sliders when
+    /// set, otherwise the density preset.
+    #[must_use]
+    pub fn dock_spacing(&self) -> (f32, f32) {
+        let (gap, padding) = self.dock_density.spacing();
+        let set = |value: Option<u32>, preset: f32| {
+            value.map_or(preset, |value| value.min(DOCK_SPACING_MAX) as f32)
+        };
+        (set(self.icon_spacing, gap), set(self.dock_padding, padding))
+    }
+
     /// Either policy needs a reveal strip and leaves maximized windows the full work area.
     pub fn hides_automatically(&self) -> bool {
         self.auto_hide || self.smart_hide
@@ -503,6 +599,8 @@ impl Config {
         self.dock_edge_gap = self
             .dock_edge_gap
             .clamp(DOCK_EDGE_GAP_RANGE.0, DOCK_EDGE_GAP_RANGE.1);
+        self.icon_spacing = self.icon_spacing.map(|value| value.min(DOCK_SPACING_MAX));
+        self.dock_padding = self.dock_padding.map(|value| value.min(DOCK_SPACING_MAX));
         self.dock_monitor = self.dock_monitor.filter(|id| {
             !id.trim().is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)
         });
@@ -555,6 +653,8 @@ impl Default for Config {
             magnification: true,
             dock_position: DockPosition::Bottom,
             dock_density: DockDensity::Normal,
+            icon_spacing: None,
+            dock_padding: None,
             dock_auto_hide_speed: DockAutoHideSpeed::Fast,
             show_start: true,
             show_trash: true,
@@ -563,6 +663,7 @@ impl Default for Config {
             magnified_size: 77,
             genie: true,
             genie_speed: GenieSpeed::Fast,
+            minimize_effect: MinimizeEffect::Genie,
             show_minimized: false,
             show_other_workspaces: false,
             jump_lists: true,
@@ -574,6 +675,8 @@ impl Default for Config {
             menu_bar_island_style: IslandStyle::Notch,
             menu_bar_notifications: false,
             menu_bar_system_monitor: false,
+            menu_bar_monitor_items: MonitorItems::default(),
+            menu_bar_monitor_style: MonitorStyle::default(),
             menu_bar_all_displays: true,
             menu_bar_clock_target: None,
             accessory_battery: false,
@@ -595,7 +698,169 @@ impl Default for Config {
             language: Language::Auto,
             appearance: Appearance::Auto,
             menu_bar_appearance: None,
+            dynamic_wallpaper: None,
             shortcuts_folder: None,
+            macos_style: true,
+            launchpad: true,
+            icon_plates: true,
+            app_switcher: false,
+            quick_look: false,
+            launchpad_hidden: Vec::new(),
+            warn_before_emptying_trash: true,
+            menu_bar_desktops: true,
+            menu_bar_logo_menu: true,
+            menu_bar_app_menus: true,
+            menu_bar_windows_buttons: false,
+            menu_bar_tray_overflow: true,
+            menu_bar_tray_show_all: false,
+            control_center: true,
+            clock_calendar: true,
+            hot_corners: HotCorners::default(),
+            spotlight: true,
+            spotlight_hotkey: "Alt+Space".to_owned(),
+        }
+    }
+}
+
+/// What a screen corner does when the pointer rests in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HotCornerAction {
+    /// Task View (Win+Tab), the closest Windows has to Mission Control.
+    MissionControl,
+    ShowDesktop,
+    Launchpad,
+    ControlCenter,
+    Notifications,
+    LockScreen,
+    /// Turns the displays off.
+    DisplaySleep,
+    ScreenSaver,
+    /// Also what an unknown value from a newer version reads as (serde
+    /// needs this fallback last).
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+/// The four hot corners and how long the pointer must rest in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[serde(rename_all = "camelCase")]
+pub struct HotCorners {
+    pub enabled: bool,
+    pub top_left: HotCornerAction,
+    pub top_right: HotCornerAction,
+    pub bottom_left: HotCornerAction,
+    pub bottom_right: HotCornerAction,
+    /// Milliseconds the pointer rests in a corner before it acts.
+    pub delay_ms: u32,
+}
+
+impl Default for HotCorners {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            // The top left is the menu bar's logo menu.
+            top_left: HotCornerAction::None,
+            top_right: HotCornerAction::None,
+            bottom_left: HotCornerAction::MissionControl,
+            bottom_right: HotCornerAction::ShowDesktop,
+            delay_ms: 250,
+        }
+    }
+}
+
+/// The readings the menu bar's system monitor shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorItems {
+    pub cpu: bool,
+    pub memory: bool,
+    pub gpu: bool,
+    pub disk: bool,
+    pub network: bool,
+}
+
+impl Default for MonitorItems {
+    fn default() -> Self {
+        Self {
+            cpu: true,
+            memory: true,
+            gpu: false,
+            disk: false,
+            network: true,
+        }
+    }
+}
+
+/// The two pictures of a dynamic wallpaper: gallery ids, for Settings to
+/// show the choice, and the files the dock applies.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DynamicWallpaper {
+    pub light_id: u8,
+    pub dark_id: u8,
+    pub light: String,
+    pub dark: String,
+}
+
+impl DynamicWallpaper {
+    /// The file for the current theme, if it has one.
+    #[must_use]
+    pub fn for_theme(&self, light: bool) -> Option<&str> {
+        let path = if light { &self.light } else { &self.dark };
+        (!path.is_empty()).then_some(path.as_str())
+    }
+}
+
+/// How the system monitor draws its readings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MonitorStyle {
+    /// A graph of the last minute under each share.
+    Graph,
+    /// A small picture of each part (processor, memory, graphics, disk)
+    /// beside its value.
+    Icons,
+    /// Name and value, two to a column. Also what an unknown value from a
+    /// newer version reads as.
+    #[default]
+    #[serde(other)]
+    Text,
+}
+
+impl Config {
+    /// The settings for safe mode: the dock, its pins and the menu bar as
+    /// they are, with every optional extra off. Only held in memory: the
+    /// saved settings come back at the next normal start.
+    #[must_use]
+    pub fn safe_mode(self) -> Self {
+        Self {
+            macos_style: false,
+            launchpad: false,
+            icon_plates: false,
+            app_switcher: false,
+            quick_look: false,
+            menu_bar_logo_menu: false,
+            menu_bar_app_menus: false,
+            menu_bar_desktops: false,
+            menu_bar_system_monitor: false,
+            menu_bar_music: false,
+            ai_usage: false,
+            accessory_battery: false,
+            weather: false,
+            mascot: false,
+            genie: false,
+            control_center: false,
+            clock_calendar: false,
+            spotlight: false,
+            hot_corners: HotCorners {
+                enabled: false,
+                ..self.hot_corners
+            },
+            ..self
         }
     }
 }
@@ -1020,6 +1285,59 @@ mod tests {
         folder.join("config.json")
     }
 
+    /// Turns every boolean of a JSON value around, nested ones included.
+    fn flip_booleans(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Bool(flag) => *flag = !*flag,
+            serde_json::Value::Object(fields) => fields.values_mut().for_each(flip_booleans),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn upgrades_and_saves_keep_every_value_the_user_set() -> Result<(), ConfigError> {
+        let path = scratch("keep-values");
+        let _ = fs::create_dir_all(path.parent().unwrap_or(&path));
+        // A file from an older version: every boolean the other way from its
+        // default, and a field this version added left out.
+        let mut old = serde_json::to_value(Config::default())?;
+        flip_booleans(&mut old);
+        if let Some(fields) = old.as_object_mut() {
+            fields.remove("minimizeEffect");
+        }
+        let written = serde_json::to_string_pretty(&old)?;
+        fs::write(&path, &written).map_err(|source| ConfigError::Io {
+            path: path.clone(),
+            source,
+        })?;
+
+        let loaded = load(&path)?.unwrap_or_default();
+        assert!(loaded.show_minimized, "showMinimized must stay as written");
+        let mut expected = serde_json::to_value(&loaded)?;
+        let mut kept = old.clone();
+        if let (Some(kept), Some(read)) = (kept.as_object_mut(), expected.as_object()) {
+            // Only the missing field takes its default.
+            kept.insert("minimizeEffect".to_owned(), read["minimizeEffect"].clone());
+        }
+        assert_eq!(expected, kept, "loading changed a value");
+
+        // The dock rewriting its roster, and a Settings save of one other field.
+        update(&path, |saved| Ok(saved.unwrap_or_default()))?;
+        let saved = update_preferences(
+            &path,
+            serde_json::Map::from_iter([("iconSize".to_owned(), serde_json::json!(50))]),
+        )?;
+        let after = serde_json::to_value(&saved)?;
+        if let Some(fields) = expected.as_object_mut() {
+            fields.insert("iconSize".to_owned(), serde_json::json!(50));
+            // Magnification may not be below the icon.
+            fields.insert("magnifiedSize".to_owned(), after["magnifiedSize"].clone());
+        }
+        assert_eq!(after, expected, "a save changed a value it was not given");
+        let _ = fs::remove_dir_all(path.parent().unwrap_or(&path));
+        Ok(())
+    }
+
     #[test]
     fn load_should_return_none_when_file_is_missing() {
         assert_eq!(load(&scratch("missing")).ok(), Some(None));
@@ -1055,6 +1373,135 @@ mod tests {
         assert!(saved.auto_hide);
         assert_eq!(saved.pinned, ["browser"]);
         assert_eq!(saved.icon_size, 64);
+        Ok(())
+    }
+
+    #[test]
+    fn dynamic_wallpaper_picks_the_theme_s_file_and_round_trips() -> Result<(), ConfigError> {
+        assert_eq!(Config::default().dynamic_wallpaper, None);
+        let path = scratch("dynamic-wallpaper");
+        save(&path, &Config::default())?;
+        let patch = serde_json::json!({
+            "dynamicWallpaper": {
+                "lightId": 3,
+                "darkId": 7,
+                "light": "C:\\Walls\\day.jpg",
+                "dark": "C:\\Walls\\night.jpg"
+            }
+        });
+        let serde_json::Value::Object(patch) = patch else {
+            unreachable!("a JSON object literal");
+        };
+        let saved = update_preferences(&path, patch)?;
+        let dynamic = saved.dynamic_wallpaper.unwrap_or_default();
+        assert_eq!((dynamic.light_id, dynamic.dark_id), (3, 7));
+        assert_eq!(dynamic.for_theme(true), Some("C:\\Walls\\day.jpg"));
+        assert_eq!(dynamic.for_theme(false), Some("C:\\Walls\\night.jpg"));
+        assert_eq!(DynamicWallpaper::default().for_theme(true), None);
+        let cleared = update_preferences(
+            &path,
+            serde_json::Map::from_iter([("dynamicWallpaper".into(), serde_json::Value::Null)]),
+        )?;
+        assert_eq!(cleared.dynamic_wallpaper, None);
+        Ok(())
+    }
+
+    #[test]
+    fn safe_mode_turns_the_extras_off_and_keeps_the_dock() {
+        let config = Config {
+            pinned: vec!["notepad.exe".into()],
+            menu_bar: true,
+            app_switcher: true,
+            quick_look: true,
+            ..Config::default()
+        };
+        let safe = config.clone().safe_mode();
+        assert_eq!(safe.pinned, config.pinned);
+        assert!(safe.menu_bar);
+        assert_eq!(safe.icon_size, config.icon_size);
+        assert!(!safe.macos_style && !safe.launchpad && !safe.spotlight);
+        assert!(!safe.app_switcher && !safe.quick_look && !safe.hot_corners.enabled);
+        assert!(!safe.menu_bar_system_monitor && !safe.menu_bar_app_menus);
+        assert!(!safe.weather && !safe.mascot && !safe.ai_usage);
+    }
+
+    #[test]
+    fn macos_page_settings_round_trip_through_a_settings_patch() -> Result<(), ConfigError> {
+        let path = scratch("macos-page");
+        save(&path, &Config::default())?;
+        let patch = serde_json::json!({
+            "macosStyle": false,
+            "launchpad": false,
+            "iconPlates": false,
+            "appSwitcher": true,
+            "menuBarDesktops": false,
+            "menuBarLogoMenu": false,
+            "menuBarAppMenus": false,
+            "menuBarWindowsButtons": true,
+            "controlCenter": false,
+            "clockCalendar": false,
+            "spotlight": false,
+            "spotlightHotkey": "Ctrl+Space",
+            "hotCorners": {
+                "enabled": true,
+                "topLeft": "launchpad",
+                "topRight": "controlCenter",
+                "bottomLeft": "lockScreen",
+                "bottomRight": "none",
+                "delayMs": 600
+            }
+        });
+        let serde_json::Value::Object(patch) = patch else {
+            unreachable!("a JSON object literal");
+        };
+        let saved = update_preferences(&path, patch)?;
+        assert!(!saved.macos_style && !saved.launchpad && !saved.icon_plates);
+        assert!(saved.app_switcher && !saved.menu_bar_desktops);
+        assert!(!saved.menu_bar_logo_menu && !saved.menu_bar_app_menus);
+        assert!(saved.menu_bar_windows_buttons);
+        assert!(!saved.control_center && !saved.clock_calendar && !saved.spotlight);
+        assert_eq!(saved.spotlight_hotkey, "Ctrl+Space");
+        assert_eq!(saved.hot_corners.top_left, HotCornerAction::Launchpad);
+        assert_eq!(saved.hot_corners.top_right, HotCornerAction::ControlCenter);
+        assert_eq!(saved.hot_corners.bottom_left, HotCornerAction::LockScreen);
+        assert_eq!(saved.hot_corners.bottom_right, HotCornerAction::None);
+        assert_eq!(saved.hot_corners.delay_ms, 600);
+        assert_eq!(load(&path)?, Some(saved));
+        Ok(())
+    }
+
+    #[test]
+    fn monitor_items_default_to_the_old_readings_and_round_trip() -> Result<(), ConfigError> {
+        let defaults = Config::default();
+        assert_eq!(
+            defaults.menu_bar_monitor_items,
+            MonitorItems {
+                cpu: true,
+                memory: true,
+                gpu: false,
+                disk: false,
+                network: true
+            }
+        );
+        assert_eq!(defaults.menu_bar_monitor_style, MonitorStyle::Text);
+        let path = scratch("monitor-items");
+        save(&path, &defaults)?;
+        let patch = serde_json::json!({
+            "menuBarMonitorItems": { "gpu": true, "disk": true, "network": false },
+            "menuBarMonitorStyle": "graph"
+        });
+        let serde_json::Value::Object(patch) = patch else {
+            unreachable!("a JSON object literal");
+        };
+        let saved = update_preferences(&path, patch)?;
+        // Fields missing from the patch's object take their defaults.
+        assert!(saved.menu_bar_monitor_items.cpu && saved.menu_bar_monitor_items.gpu);
+        assert!(saved.menu_bar_monitor_items.disk && !saved.menu_bar_monitor_items.network);
+        assert_eq!(saved.menu_bar_monitor_style, MonitorStyle::Graph);
+        let icons: MonitorStyle = serde_json::from_str("\"icons\"")?;
+        assert_eq!(icons, MonitorStyle::Icons);
+        let unknown: MonitorStyle = serde_json::from_str("\"sparkles\"")?;
+        assert_eq!(unknown, MonitorStyle::Text);
         Ok(())
     }
 
@@ -1275,6 +1722,34 @@ mod tests {
         assert!(!config.accessory_battery);
         assert!(!config.show_minimized);
         assert!(config.jump_lists);
+        // The macOS features arrive on, except the Alt+Tab replacement.
+        assert!(config.macos_style && config.launchpad && config.control_center);
+        assert!(config.icon_plates && !config.app_switcher && config.menu_bar_desktops);
+        assert!(!config.quick_look);
+        assert!(config.launchpad_hidden.is_empty() && config.warn_before_emptying_trash);
+        assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
+        assert!(!config.menu_bar_windows_buttons);
+        assert_eq!(config.spotlight_hotkey, "Alt+Space");
+        assert_eq!(config.hot_corners, HotCorners::default());
+    }
+
+    #[test]
+    fn hot_corners_should_read_partial_and_unknown_values() {
+        let path = scratch("hot-corners");
+        save(&path, &Config::default()).ok();
+        fs::write(
+            &path,
+            r#"{"hotCorners":{"topRight":"launchpad","bottomLeft":"somethingNew"}}"#,
+        )
+        .ok();
+        let config = load(&path).ok().flatten().unwrap_or_default();
+        assert_eq!(config.hot_corners.top_right, HotCornerAction::Launchpad);
+        assert_eq!(config.hot_corners.bottom_left, HotCornerAction::None);
+        assert_eq!(
+            config.hot_corners.bottom_right,
+            HotCornerAction::ShowDesktop
+        );
+        assert_eq!(config.hot_corners.delay_ms, 250);
     }
 
     #[test]
@@ -1618,6 +2093,31 @@ mod tests {
         assert_eq!(saved["menuBarAppearance"], "liquidGlass");
         assert_eq!(serde_json::from_value::<Config>(saved)?, old);
         Ok(())
+    }
+
+    #[test]
+    fn spacing_follows_the_density_until_a_slider_sets_it() {
+        let config = Config::default();
+        assert_eq!(config.dock_spacing(), (12.0, 9.0));
+        let compact: Config =
+            serde_json::from_str(r#"{"dockDensity":"compact"}"#).unwrap_or_default();
+        assert_eq!(compact.dock_spacing(), (8.0, 6.0));
+        let set: Config =
+            serde_json::from_str(r#"{"dockDensity":"compact","iconSpacing":17,"dockPadding":40}"#)
+                .unwrap_or_default();
+        assert_eq!(set.dock_spacing(), (17.0, 24.0));
+        assert_eq!(set.sanitized().dock_padding, Some(24));
+    }
+
+    #[test]
+    fn minimize_effect_defaults_to_the_genie_and_reads_scale() {
+        assert_eq!(Config::default().minimize_effect, MinimizeEffect::Genie);
+        let scale: Config =
+            serde_json::from_str(r#"{"minimizeEffect":"scale"}"#).unwrap_or_default();
+        assert_eq!(scale.minimize_effect, MinimizeEffect::Scale);
+        let unknown: Config =
+            serde_json::from_str(r#"{"minimizeEffect":"suck"}"#).unwrap_or_default();
+        assert_eq!(unknown.minimize_effect, MinimizeEffect::Genie);
     }
 
     #[test]

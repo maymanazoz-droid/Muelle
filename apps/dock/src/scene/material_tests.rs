@@ -33,6 +33,10 @@ fn popup_panels_keep_one_translucent_tint_in_each_palette() {
 
 #[test]
 fn bar_popups_preserve_explicit_materials_and_readable_solid_fallbacks() {
+    crate::tokens::with_macos_style(false, popups_keep_their_materials);
+}
+
+fn popups_keep_their_materials() {
     for material in Material::ALL {
         for light in [false, true] {
             for glass in [false, true] {
@@ -287,6 +291,10 @@ fn glass_materials_build_bounded_backdrop_layers_only_when_windows_allows_them()
 
 #[test]
 fn liquid_glass_has_a_quieter_centre_and_readable_panels_in_both_palettes() {
+    crate::tokens::with_macos_style(false, liquid_glass_is_quieter);
+}
+
+fn liquid_glass_is_quieter() {
     for light in [false, true] {
         let look = Look {
             material: Material::LiquidGlass,
@@ -304,4 +312,23 @@ fn liquid_glass_has_a_quieter_centre_and_readable_panels_in_both_palettes() {
         assert!(liquid.lens && Theme::for_bar(look).lens);
         assert!(!frosted.lens);
     }
+}
+
+#[test]
+fn the_macos_style_draws_a_hairline_without_a_lens() {
+    crate::tokens::with_macos_style(true, || {
+        for material in Material::ALL {
+            for light in [false, true] {
+                let look = Look {
+                    material,
+                    light,
+                    glass: true,
+                };
+                let theme = Theme::new(look);
+                assert!(!theme.lens && !Theme::for_bar(look).lens);
+                assert_eq!(theme.rim, crate::tokens::hairline_rim(light));
+                assert!(theme.sheen <= 18);
+            }
+        }
+    });
 }

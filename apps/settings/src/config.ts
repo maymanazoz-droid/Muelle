@@ -13,6 +13,7 @@ export type Language =
   | "ru";
 export type IslandStyle = "notch" | "bubble";
 export type GenieSpeed = "normal" | "fast" | "faster";
+export type MinimizeEffect = "genie" | "scale";
 export type MascotCharacter =
   | "crab"
   | "cat"
@@ -34,6 +35,35 @@ export type Appearance =
   | "frosted"
   | "clear"
   | "liquidGlass";
+export type HotCornerAction =
+  | "none"
+  | "missionControl"
+  | "showDesktop"
+  | "launchpad"
+  | "controlCenter"
+  | "notifications"
+  | "lockScreen"
+  | "displaySleep"
+  | "screenSaver";
+export interface HotCorners {
+  enabled: boolean;
+  topLeft: HotCornerAction;
+  topRight: HotCornerAction;
+  bottomLeft: HotCornerAction;
+  bottomRight: HotCornerAction;
+  /** How long the pointer rests in a corner before it acts. */
+  delayMs: number;
+}
+
+export interface MonitorItems {
+  cpu: boolean;
+  memory: boolean;
+  gpu: boolean;
+  disk: boolean;
+  network: boolean;
+}
+export type MonitorStyle = "text" | "graph" | "icons";
+
 export interface WeatherLocation {
   latitudeE2: number;
   longitudeE2: number;
@@ -60,6 +90,10 @@ export interface Config {
   dockMonitor: string | null;
   dockEdgeGap: number;
   dockDensity: DockDensity;
+  /** Space between icons, logical pixels; unset follows dockDensity. */
+  iconSpacing?: number;
+  /** Space between the icons and the dock's edge, logical pixels; unset follows dockDensity. */
+  dockPadding?: number;
   dockAutoHideSpeed: DockAutoHideSpeed;
   showStart: boolean;
   showTrash: boolean;
@@ -67,6 +101,8 @@ export interface Config {
   pinExplorer: boolean;
   genie: boolean;
   genieSpeed: GenieSpeed;
+  /** The genie, or a plain scale into the dock, as macOS offers. */
+  minimizeEffect?: MinimizeEffect;
   showMinimized: boolean;
   showOtherWorkspaces: boolean;
   jumpLists: boolean;
@@ -88,6 +124,9 @@ export interface Config {
   weatherLocationMode?: WeatherLocationMode;
   weatherCity?: WeatherCity | null;
   menuBarSystemMonitor?: boolean;
+  /** Which readings the system monitor shows; the GPU and disks are read only while shown. */
+  menuBarMonitorItems?: MonitorItems;
+  menuBarMonitorStyle?: MonitorStyle;
   /** The menu bar on every display, not only the primary one. */
   menuBarAllDisplays?: boolean;
   showIndicators: boolean;
@@ -103,12 +142,54 @@ export interface Config {
   appearance: Appearance;
   /** The menu bar's own theme; null (or missing) gives it the dock's. */
   menuBarAppearance: Appearance | null;
+  /** A wallpaper for light mode and one for dark, applied by the dock. */
+  dynamicWallpaper?: DynamicWallpaper | null;
   /** The folder shown at the right of the dock, whose contents open as a menu. */
   shortcutsFolder: string | null;
+  /** macOS proportions for everything Muelle draws; off is the previous look. */
+  macosStyle?: boolean;
+  /** The first dock button opens Launchpad instead of Start. */
+  launchpad?: boolean;
+  /** Apps hidden from Launchpad with a right-click, by id. */
+  launchpadHidden?: string[];
+  /** Ask before Empty Trash erases the Recycle Bin. */
+  warnBeforeEmptyingTrash?: boolean;
+  /** Free-form icons sit on a light rounded square, as on macOS. */
+  iconPlates?: boolean;
+  /** Alt+Tab shows the macOS app switcher instead of Windows' own. */
+  appSwitcher?: boolean;
+  quickLook?: boolean;
+  /** Dots for the virtual desktops in the menu bar. */
+  menuBarDesktops?: boolean;
+  menuBarLogoMenu?: boolean;
+  menuBarAppMenus?: boolean;
+  /** Task View, Widgets and the hidden-icons arrow in the menu bar. */
+  menuBarWindowsButtons?: boolean;
+  /** Muelle's chevron for the notification icons Windows hides. */
+  menuBarTrayOverflow?: boolean;
+  /** Every notification icon shows in the menu bar, hidden ones too. */
+  menuBarTrayShowAll?: boolean;
+  /** Muelle's own panels instead of the Windows flyouts. */
+  controlCenter?: boolean;
+  clockCalendar?: boolean;
+  hotCorners?: HotCorners;
+  spotlight?: boolean;
+  spotlightHotkey?: string;
 }
+
+export const HOT_CORNER_DELAY = { min: 0, max: 1000 } as const;
+export const SPOTLIGHT_HOTKEYS = ["Alt+Space", "Ctrl+Space", "Ctrl+Alt+Space", "Win+Shift+Space"] as const;
 
 export const ICON_SIZE = { min: 24, max: 96 } as const;
 export const DOCK_EDGE_GAP = { min: 0, max: 32 } as const;
+/** Icon spacing and dock padding, logical pixels (`DOCK_SPACING_MAX` in muelle-config). */
+export const DOCK_SPACING = { min: 0, max: 24 } as const;
+/** What each density preset sets the spacing and padding to (`DockDensity::spacing`). */
+export const DENSITY_SPACING: Record<DockDensity, readonly [number, number]> = {
+  compact: [8, 6],
+  normal: [12, 9],
+  spacious: [16, 12],
+};
 export const MAX_MAGNIFIED_SIZE = 160;
 
 export const loadConfig = () => invoke<Config>("get_config");
@@ -169,6 +250,27 @@ export const openReleaseNotes = (url: string) =>
   invoke<void>("open_release_notes", { url });
 /** Fixed project URL, opened only when the user asks. */
 export const openRepository = () => invoke<void>("open_repository");
+export interface DockPerformance {
+  running: boolean;
+  memoryBytes: number;
+  cpuPercent: number;
+}
+/** An app's notification icon, as Settings lists it. */
+export interface TrayIcon {
+  /** Windows' id, as text. */
+  id: string;
+  name: string;
+  /** Shows in the menu bar (Windows' own "show on taskbar"). */
+  shown: boolean;
+  /** A PNG data URI. */
+  icon: string | null;
+}
+/** The apps whose notification icons are there now. */
+export const trayIcons = () => invoke<TrayIcon[]>("tray_icons");
+export const setTrayShown = (id: string, shown: boolean) =>
+  invoke<void>("set_tray_shown", { id, shown });
+/** Measures the dock for a second. */
+export const dockPerformance = () => invoke<DockPerformance>("dock_performance");
 export const locateWeather = (language: string) =>
   invoke<LocatedWeather>("locate_weather", { language });
 export const searchWeatherCities = (query: string, language: string) =>
@@ -221,3 +323,9 @@ export const setWallpaperSlideshow = async (enabled: boolean, intervalMinutes: n
   return state;
 };
 export const installUpdate = () => invoke<void>("install_update");
+
+/** The two pictures of a dynamic wallpaper: gallery ids and their files. */
+export interface DynamicWallpaper { lightId: number; darkId: number; light: string; dark: string }
+
+/** Saves a gallery picture where Windows can always read it; returns its path. */
+export const prepareWallpaper = (id: number) => invoke<string>("prepare_wallpaper", { id });

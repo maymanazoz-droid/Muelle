@@ -4,6 +4,7 @@
 //! - `muelle`                     starts or recovers the dock
 //! - `muelle --quit`              closes the running dock
 //! - `muelle --restore`           restores the Windows taskbar
+//! - `muelle --safe-mode`         starts with every extra off
 //! - `muelle --autostart on|off`  enables or disables startup with Windows
 //! - `muelle --guard <pid>`       internal watchdog process
 //! - `muelle --usage-worker`      internal one-shot quota reader
@@ -13,29 +14,47 @@
 
 mod accessories;
 mod app;
+mod app_menus;
 mod appearance;
 mod assets;
 mod bluetooth;
+mod desktops_panel;
 mod drop;
+mod dynamic_wallpaper;
 mod edge_watch;
+mod empty_trash;
 mod flight;
 mod folder_menu;
 mod gfx;
 mod group_view;
 mod guard;
+mod helper;
+mod launchpad;
 mod mascot;
 mod media;
 mod menu;
 mod menubar;
 mod moments;
+mod monitor_panel;
 mod multi_window_view;
 mod overlays;
+mod panels;
+mod quick_look;
+mod radios;
 mod recovery;
+mod safe_mode;
 mod scene;
+mod sheet;
 mod shell_work;
+mod shortcuts;
+mod spotlight;
 mod strings;
+mod surfaces;
+mod switcher;
 mod thumbnails;
+mod tokens;
 mod tray;
+mod tray_overflow;
 mod usage;
 mod weather;
 
@@ -72,8 +91,17 @@ fn main() -> Result<()> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [] => run_dock(false),
-        [recovery::RECOVERED_FLAG] => run_dock(true),
+        [] => run_dock(false, false),
+        [recovery::RECOVERED_FLAG] => run_dock(true, false),
+        [safe_mode::FLAG] => run_dock(false, true),
+        ["--open", name] => {
+            let code = surfaces::code_of(name)
+                .with_context(|| format!("no hay una superficie llamada {name}"))?;
+            if !app::request_surface(code) {
+                bail!("Muelle no está abierto");
+            }
+            Ok(())
+        }
         ["--quit"] => {
             app::request_quit();
             Ok(())
@@ -97,15 +125,16 @@ fn main() -> Result<()> {
             guard::run(pid.parse().context("pid no válido")?, true)
         }
         ["--usage-worker"] => usage::worker_main(),
+        [helper::FLAG, rest @ ..] => helper::main(rest),
         [accessories::FLAG] => accessories::worker_main(None),
         [accessories::FLAG, visibility] => accessories::worker_main(Some(visibility)),
         [accessories::USB_FLAG] => accessories::usb_worker_main(),
         [shell_work::FLAG] => shell_work::worker_main(),
-        _ => bail!("uso: muelle [--quit | --restore | --autostart on|off]"),
+        _ => bail!("uso: muelle [--quit | --restore | --safe-mode | --autostart on|off]"),
     }
 }
 
-fn run_dock(recovered: bool) -> Result<()> {
+fn run_dock(recovered: bool, safe: bool) -> Result<()> {
     // SAFETY: The static name is valid; the handle is released when the process exits.
     let _single = unsafe { Owned::new(CreateMutexW(None, false, w!("Local\\Muelle.Dock"))?) };
     // SAFETY: Reads the thread's last error immediately after the call.
@@ -115,6 +144,7 @@ fn run_dock(recovered: bool) -> Result<()> {
     }
 
     recovery::configure(recovered);
+    safe_mode::begin(safe);
     let startup = std::time::Instant::now();
     muelle_shell::log::line(&format!(
         "proceso iniciado, versión {}; Windows lo creó hace {} ms",
@@ -130,6 +160,9 @@ fn run_dock(recovered: bool) -> Result<()> {
             "el dock falló tras {} ms desde el inicio del proceso: {error:#}",
             startup.elapsed().as_millis()
         ));
+    }
+    if result.is_ok() {
+        safe_mode::forget();
     }
     taskbar::give_back_on_exit();
     muelle_shell::log::flush();

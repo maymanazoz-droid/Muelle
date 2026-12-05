@@ -528,11 +528,17 @@ fn native_system_monitor_sits_beside_the_app_name_and_samples_only_while_shown()
     )?;
     let app_name_end = SIDE_MARGIN + title.width;
     let lines = |cpu: &str, down: &str| {
-        [
-            format!("CPU {cpu}"),
-            "RAM 48%".to_owned(),
-            "↑ 12 KB/s".to_owned(),
-            format!("↓ {down}"),
+        vec![
+            super::monitor::Column {
+                lines: vec![format!("CPU {cpu}"), "RAM 48%".to_owned()],
+                graph: None,
+                icon: None,
+            },
+            super::monitor::Column {
+                lines: vec!["↑ 12 KB/s".to_owned(), format!("↓ {down}")],
+                graph: None,
+                icon: None,
+            },
         ]
     };
     let zone = |bar: &MenuBar| {

@@ -73,6 +73,8 @@ fn mount(app: &mut App, edge: DockEdge) -> Result<(POINT, POINT)> {
     let icon_point = point(first_icon.x + first_icon.width / 2.0, layout.height / 2.0);
     app.stage = Some(Stage {
         key: StageKey {
+            launchpad: true,
+            macos_style: true,
             edge_gap: 8,
             screen,
             edge,
@@ -83,7 +85,7 @@ fn mount(app: &mut App, edge: DockEdge) -> Result<(POINT, POINT)> {
             auto_hide: app.config.auto_hide,
             smart_hide: app.config.smart_hide,
             icon_size: 48,
-            density: app.config.dock_density,
+            spacing: app.config.dock_spacing(),
             max_scale: 1.6,
             indicators: false,
             weather: true,
