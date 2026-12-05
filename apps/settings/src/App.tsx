@@ -49,6 +49,7 @@ import {
   AboutPage,
   ControlCenterPage,
   DesktopsPage,
+  QuickLookPage,
   DynamicWallpaperCard,
   HotCornersPage,
   LaunchpadPage,
@@ -772,6 +773,8 @@ export function App() {
             <LaunchpadPage config={config} texts={t} onChange={update} />
           ) : section === "spotlight" ? (
             <SpotlightPage config={config} texts={t} onChange={update} />
+          ) : section === "quickLook" ? (
+            <QuickLookPage config={config} texts={t} onChange={update} />
           ) : section === "controlCenter" ? (
             <ControlCenterPage config={config} texts={t} onChange={update} />
           ) : section === "hotCorners" ? (
@@ -889,6 +892,7 @@ const SECTIONS: readonly SectionId[] = [
   "menubar",
   "launchpad",
   "spotlight",
+  "quickLook",
   "controlCenter",
   "hotCorners",
   "monitor",
@@ -935,6 +939,8 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.launchpadPage;
     case "spotlight":
       return t.spotlightPage;
+    case "quickLook":
+      return t.quickLookPage;
     case "controlCenter":
       return t.controlCenterPage;
     case "hotCorners":

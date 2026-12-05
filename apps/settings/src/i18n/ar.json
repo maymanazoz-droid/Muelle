@@ -298,6 +298,7 @@
   "quickLookHint": "في قائمة ملفات مستكشف الملفات، تعرض المسافة معاينة كبيرة للملف المحدد، مثل Quick Look في Finder. المسافة أو Esc للإغلاق، وEnter لفتح الملف.",
   "shortcutQuickLookOpen": "فتح الملف من المعاينة السريعة",
   "desktopsPage": "سطوح المكتب",
+  "quickLookPage": "المعاينة السريعة",
   "menuBarDesktops": "سطوح المكتب في شريط القوائم",
   "menuBarDesktopsHint": "لما يكون عندك سطحين مكتب أو أكثر، يظهر في شريط القوائم نقطة لكل سطح والحالي ممتلئ. اضغط للتبديل أو إضافة سطح أو فتح Mission Control.",
   "monitorStyleIcons": "أيقونة ورقم",

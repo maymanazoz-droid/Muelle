@@ -224,6 +224,14 @@ export function DesktopsPage({ config, texts: t, onChange }: PageProps) {
   );
 }
 
+export function QuickLookPage({ config, texts: t, onChange }: PageProps) {
+  return (
+    <Card>
+      <FlagRow config={config} onChange={onChange} field="quickLook" label={t.quickLook} hint={t.quickLookHint} />
+    </Card>
+  );
+}
+
 export function ControlCenterPage({ config, texts: t, onChange }: PageProps) {
   return (
     <Card>
@@ -347,7 +355,6 @@ export function ShortcutsPage(props: PageProps) {
           <SpotlightShortcut {...props} />
         </Row>
         <FlagRow config={config} onChange={onChange} field="appSwitcher" label={t.appSwitcher} hint={t.appSwitcherHint} />
-        <FlagRow config={config} onChange={onChange} field="quickLook" label={t.quickLook} hint={t.quickLookHint} />
       </Card>
       <Card>
         {fixed.map(([label, keys]) => (

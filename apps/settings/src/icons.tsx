@@ -13,6 +13,7 @@ export type SectionId =
   | "menubar"
   | "launchpad"
   | "spotlight"
+  | "quickLook"
   | "controlCenter"
   | "hotCorners"
   | "monitor"
@@ -28,6 +29,7 @@ const TILES: Record<SectionId, [string, string]> = {
   menubar: ["#ff9f45", "#f0640a"],
   launchpad: ["#ff6f9c", "#e0336b"],
   spotlight: ["#8e8e93", "#48484a"],
+  quickLook: ["#ffd60a", "#ff9f0a"],
   controlCenter: ["#a1a1a6", "#636366"],
   hotCorners: ["#5ac8fa", "#0a84ff"],
   monitor: ["#4cd964", "#1f9e3a"],
@@ -105,6 +107,13 @@ const GLYPHS: Record<SectionId, ReactNode> = {
   // A line rising and falling, as Activity Monitor draws its graphs.
   monitor: (
     <path d="M4 15l3.5-4 3 3 4-6 5.5 7" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  ),
+  // An eye: a look at a file without opening it.
+  quickLook: (
+    <>
+      <path d="M3.5 12s3-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3 5.5-8.5 5.5S3.5 12 3.5 12z" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="2.6" fill="#fff" />
+    </>
   ),
   // Three screens side by side, as Mission Control shows its Spaces.
   desktops: (
