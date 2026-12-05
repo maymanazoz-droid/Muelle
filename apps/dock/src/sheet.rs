@@ -30,18 +30,25 @@ use windows::{
     },
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        System::{LibraryLoader::GetModuleHandleW, WinRT::Composition::ICompositorDesktopInterop},
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Threading::{AttachThreadInput, GetCurrentThreadId},
+            WinRT::Composition::ICompositorDesktopInterop,
+        },
         UI::{
-            Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE},
+            Input::KeyboardAndMouse::{
+                GetFocus, ReleaseCapture, SetActiveWindow, SetCapture, SetFocus, VK_ESCAPE,
+            },
             WindowsAndMessaging::{
-                CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-                GetForegroundWindow, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MSG,
-                PostMessageW, PostQuitMessage, RegisterClassW, SW_SHOWNA, SWP_NOACTIVATE,
-                SWP_NOMOVE, SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos,
-                ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CANCELMODE,
-                WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-                WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SYSKEYDOWN, WM_TIMER,
-                WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                BringWindowToTop, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+                GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, IDC_ARROW, KillTimer,
+                LoadCursorW, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SC_KEYMENU,
+                SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetCursor, SetForegroundWindow,
+                SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE,
+                WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN,
+                WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN, WM_SETCURSOR,
+                WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -178,6 +185,11 @@ pub trait Sheet {
     /// sheet that activated another window says no.
     fn restores_focus(&self) -> bool {
         true
+    }
+
+    /// The text typed into the sheet's search field, if it has one.
+    fn query(&self) -> Option<&str> {
+        None
     }
 
     fn tick_ms(&self) -> Option<u32> {
@@ -334,9 +346,10 @@ impl<'a> Host<'a> {
         unsafe {
             host.previous = GetForegroundWindow();
             SetWindowPos(hwnd, None, left, top, w, h, SWP_NOACTIVATE)?;
-            let _ = ShowWindow(hwnd, SW_SHOWNA);
-            let _ = SetForegroundWindow(hwnd);
-            let _ = SetFocus(Some(hwnd));
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            if !activate(hwnd) {
+                muelle_shell::log::line("hoja: Windows no le dio el foco");
+            }
             if !full_screen && host.sheet.closes_outside() {
                 SetCapture(hwnd);
             }
@@ -429,6 +442,14 @@ impl<'a> Host<'a> {
             }
             // SAFETY: Standard message retrieval into a valid MSG.
             let got = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+            if got.0 > 0 {
+                // Every key press is translated, the sheet's own included:
+                // the characters typed come from this, as WM_CHAR.
+                // SAFETY: A message retrieved above.
+                unsafe {
+                    let _ = TranslateMessage(&msg);
+                }
+            }
             if got.0 <= 0 {
                 if got.0 == 0 {
                     // Leave WM_QUIT for the dock's own loop.
@@ -441,7 +462,6 @@ impl<'a> Host<'a> {
                 None => {
                     // SAFETY: Dispatching a message retrieved above.
                     unsafe {
-                        let _ = TranslateMessage(&msg);
                         DispatchMessageW(&msg);
                     }
                 }
@@ -501,7 +521,11 @@ impl<'a> Host<'a> {
                 .wheel(&self.cx, ((msg.wParam.0 >> 16) & 0xFFFF) as i16),
             WM_KEYDOWN | WM_SYSKEYDOWN => self.sheet.key(&self.cx, msg.wParam.0 as u16),
             WM_CHAR => match char::from_u32(msg.wParam.0 as u32) {
-                Some(typed) if !typed.is_control() => self.sheet.text(&self.cx, typed),
+                Some(typed) if !typed.is_control() => {
+                    let reply = self.sheet.text(&self.cx, typed);
+                    trace_query(self.sheet.query());
+                    reply
+                }
                 // Backspace, Enter and Escape arrive as keys.
                 _ => Reply::Nothing,
             },
@@ -527,6 +551,51 @@ impl<'a> Host<'a> {
                 let _ = SetForegroundWindow(self.previous);
             }
         }
+    }
+}
+
+/// For the typing test on the Windows runner only: what is typed is the
+/// user's, so it is written down only when that test asks for it.
+fn trace_query(query: Option<&str>) {
+    static TRACE: OnceLock<bool> = OnceLock::new();
+    if *TRACE.get_or_init(|| std::env::var_os("MUELLE_TRACE_SHEETS").is_some())
+        && let Some(query) = query
+    {
+        muelle_shell::log::line(&format!("hoja, consulta: {query:?}"));
+    }
+}
+
+/// Makes `hwnd` the foreground window with the keyboard focus, and says
+/// whether it is. Windows refuses a plain request from a process that did
+/// not get the last input (a surface opened from a hook's message, or
+/// after another app took the foreground); joining the input of the window
+/// in front for the call is accepted.
+///
+/// # Safety
+/// `hwnd` must be a live window of this thread.
+unsafe fn activate(hwnd: HWND) -> bool {
+    // SAFETY: See above; the input queues are joined only for the call.
+    unsafe {
+        let focused = || GetForegroundWindow() == hwnd && GetFocus() == hwnd;
+        if SetForegroundWindow(hwnd).as_bool() {
+            let _ = SetFocus(Some(hwnd));
+            if focused() {
+                return true;
+            }
+        }
+        let front = GetForegroundWindow();
+        let theirs = GetWindowThreadProcessId(front, None);
+        let ours = GetCurrentThreadId();
+        let joined =
+            theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true).as_bool();
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+        let _ = SetActiveWindow(hwnd);
+        let _ = SetFocus(Some(hwnd));
+        if joined {
+            let _ = AttachThreadInput(ours, theirs, false);
+        }
+        focused()
     }
 }
 
@@ -574,6 +643,9 @@ unsafe extern "system" fn sheet_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             DISMISSED.store(true, Ordering::Relaxed);
         }
         WM_CANCELMODE => DISMISSED.store(true, Ordering::Relaxed),
+        // Releasing the Alt of Alt+Space over the sheet would start the
+        // keyboard menu mode, which swallows what is typed next.
+        WM_SYSCOMMAND if (w.0 & 0xFFF0) as u32 == SC_KEYMENU => return LRESULT(0),
         WM_SETCURSOR => {
             // SAFETY: The stock arrow cursor is owned by Windows.
             if let Ok(arrow) = unsafe { LoadCursorW(None, IDC_ARROW) } {

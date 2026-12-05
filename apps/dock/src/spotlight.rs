@@ -426,6 +426,10 @@ impl Sheet for Spotlight {
         }
     }
 
+    fn query(&self) -> Option<&str> {
+        Some(&self.query)
+    }
+
     fn text(&mut self, _cx: &Context, typed: char) -> Reply {
         if self.query.chars().count() >= 80 {
             return Reply::Nothing;

@@ -393,6 +393,10 @@ impl Sheet for Launchpad {
         }
     }
 
+    fn query(&self) -> Option<&str> {
+        Some(&self.query)
+    }
+
     fn text(&mut self, _cx: &Context, typed: char) -> Reply {
         if self.query.chars().count() >= 64 {
             return Reply::Nothing;
