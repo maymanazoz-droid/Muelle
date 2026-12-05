@@ -324,6 +324,21 @@ impl Gfx {
         })
     }
 
+    /// `image` stretched to `width` × `height` pixels: a picture keeping
+    /// its own proportions, such as Quick Look's preview.
+    #[allow(dead_code)]
+    pub fn picture_brush(
+        &self,
+        image: &IconImage,
+        width: u32,
+        height: u32,
+    ) -> Result<CompositionSurfaceBrush> {
+        self.draw(width.max(1), height.max(1), |dc| {
+            let quality = D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC;
+            draw_image(dc, image, width as f32, height as f32, quality)
+        })
+    }
+
     /// An app's icon as the dock and Launchpad draw it: on a plate when
     /// `plates` is on and the icon is not already a tile.
     #[allow(dead_code)]

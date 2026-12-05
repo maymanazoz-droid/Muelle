@@ -1,7 +1,8 @@
 //! The macOS app switcher on Alt+Tab: a row of app icons, most recently
 //! used first, over the middle of the screen. A low-level keyboard hook,
-//! on its own thread and only while the option is on, takes Alt+Tab from
-//! Windows; the sheet lives only while Alt is held.
+//! on its own thread and only while the option (or Quick Look) is on,
+//! takes Alt+Tab from Windows; the sheet lives only while Alt is held. The
+//! same hook gives Space in File Explorer's file list to Quick Look.
 
 use std::{
     sync::{
@@ -23,8 +24,8 @@ use windows::{
         UI::{
             Input::KeyboardAndMouse::{
                 GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-                KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_ESCAPE, VK_LEFT, VK_LMENU, VK_MENU,
-                VK_RIGHT, VK_RMENU, VK_SHIFT, VK_TAB,
+                KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LEFT, VK_LMENU,
+                VK_LWIN, VK_MENU, VK_RIGHT, VK_RMENU, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB,
             },
             WindowsAndMessaging::{
                 CallNextHookEx, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED,
@@ -43,6 +44,9 @@ use crate::{
 
 /// Posted to the dock's window: show the switcher (`w` is 1 going back).
 pub const OPEN: u32 = WM_APP + 63;
+/// Posted to the dock's window: Space in Explorer's list, whose window is
+/// `w`, asks for Quick Look.
+pub const QUICK_LOOK: u32 = WM_APP + 67;
 /// Posted to the switcher's window.
 const STEP: u32 = WM_APP + 64;
 const COMMIT: u32 = WM_APP + 65;
@@ -68,11 +72,19 @@ static EARLY_STEPS: AtomicI32 = AtomicI32::new(0);
 static EARLY_COMMIT: AtomicBool = AtomicBool::new(false);
 static EARLY_CANCEL: AtomicBool = AtomicBool::new(false);
 
+/// What the hook takes: Alt+Tab, Space in Explorer, or both.
+static SWITCHING: AtomicBool = AtomicBool::new(false);
+static LOOKING: AtomicBool = AtomicBool::new(false);
+
 static RUNNING: Mutex<Option<(u32, JoinHandle<()>)>> = Mutex::new(None);
 
-/// Starts or stops the hook to match `on`.
-pub fn sync(window: HWND, on: bool) {
+/// Starts or stops the hook to match the app switcher's and Quick Look's
+/// options: it runs while either is on.
+pub fn sync(window: HWND, switcher: bool, quick_look: bool) {
     DOCK.store(window.0 as isize, Ordering::Relaxed);
+    SWITCHING.store(switcher, Ordering::Relaxed);
+    LOOKING.store(quick_look, Ordering::Relaxed);
+    let on = switcher || quick_look;
     let mut running = RUNNING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -96,7 +108,7 @@ pub fn abandon() {
 fn start() -> Option<(u32, JoinHandle<()>)> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let handle = std::thread::Builder::new()
-        .name("muelle-app-switcher".into())
+        .name("muelle-keys".into())
         .spawn(move || {
             // SAFETY: Reads this thread's id.
             let thread = unsafe { GetCurrentThreadId() };
@@ -129,6 +141,62 @@ fn start() -> Option<(u32, JoinHandle<()>)> {
 
 thread_local! {
     static KEYS: std::cell::Cell<Keys> = const { std::cell::Cell::new(Keys::new()) };
+    /// When a character was last typed (the event's tick), and whether
+    /// Space is held after opening Quick Look (its repeats are swallowed).
+    static TYPED: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    static SPACE_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn held(key: VIRTUAL_KEY) -> bool {
+    // SAFETY: Reads the key's state.
+    unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
+}
+
+/// Whether the hook takes this key for Quick Look: a plain Space in
+/// Explorer's file list (not while a name is typed to jump to it), and the
+/// repeats and release of that Space.
+fn quick_look_key(event: &KBDLLHOOKSTRUCT, message: u32) -> bool {
+    let key = VIRTUAL_KEY(event.vkCode as u16);
+    let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+    if event.flags.0 & LLKHF_INJECTED.0 != 0 {
+        return false;
+    }
+    if key != VK_SPACE {
+        // Letters, digits and punctuation: Explorer's type-to-find.
+        if down && matches!(event.vkCode, 0x30..=0x5A | 0xBA..=0xE2) {
+            TYPED.with(|typed| typed.set(Some(event.time)));
+        }
+        return false;
+    }
+    if !down {
+        return SPACE_HELD.with(|space| space.replace(false));
+    }
+    if SPACE_HELD.with(std::cell::Cell::get) {
+        return true;
+    }
+    let modified = event.flags.0 & LLKHF_ALTDOWN.0 != 0
+        || [VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(held);
+    if modified
+        || !muelle_core::quick_look::space_opens(TYPED.with(std::cell::Cell::get), event.time)
+    {
+        return false;
+    }
+    let Some(explorer) = muelle_shell::quick_look::explorer_list_focused() else {
+        return false;
+    };
+    SPACE_HELD.with(|space| space.set(true));
+    // SAFETY: Posting to a window that may have closed fails harmlessly.
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(DOCK.load(Ordering::Relaxed) as *mut _)),
+            QUICK_LOOK,
+            WPARAM(explorer as usize),
+            LPARAM(0),
+        );
+    }
+    true
 }
 
 fn key_for(event: &KBDLLHOOKSTRUCT, message: u32) -> Key {
@@ -144,8 +212,7 @@ fn key_for(event: &KBDLLHOOKSTRUCT, message: u32) -> Key {
     match key {
         VK_TAB => Key::Tab {
             alt: event.flags.0 & LLKHF_ALTDOWN.0 != 0,
-            // SAFETY: Reads the key's state.
-            back: unsafe { GetAsyncKeyState(i32::from(VK_SHIFT.0)) } < 0,
+            back: held(VK_SHIFT),
         },
         VK_ESCAPE => Key::Escape,
         VK_LEFT => Key::Left,
@@ -158,6 +225,13 @@ unsafe extern "system" fn keyboard_hook(code: i32, w: WPARAM, l: LPARAM) -> LRES
     if code >= 0 {
         // SAFETY: For WH_KEYBOARD_LL, `l` points to a KBDLLHOOKSTRUCT.
         let event = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
+        if LOOKING.load(Ordering::Relaxed) && quick_look_key(event, w.0 as u32) {
+            return LRESULT(1);
+        }
+        if !SWITCHING.load(Ordering::Relaxed) {
+            // SAFETY: Passes the event on, as every hook must.
+            return unsafe { CallNextHookEx(Some(HHOOK::default()), code, w, l) };
+        }
         let key = key_for(event, w.0 as u32);
         let mut keys = KEYS.with(std::cell::Cell::get);
         if keys.active() && !PENDING.load(Ordering::Relaxed) {

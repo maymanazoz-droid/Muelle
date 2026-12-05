@@ -25,6 +25,7 @@ pub mod pins;
 pub mod power;
 pub mod power_mode;
 pub mod processes;
+pub mod quick_look;
 pub mod recycle_bin;
 pub mod screen;
 pub mod status;

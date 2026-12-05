@@ -14,6 +14,7 @@ pub mod magnify;
 pub mod plate;
 pub mod preview;
 pub mod processes;
+pub mod quick_look;
 pub mod roster;
 pub mod safe_mode;
 pub mod search;

@@ -37,6 +37,7 @@ mod monitor_panel;
 mod multi_window_view;
 mod overlays;
 mod panels;
+mod quick_look;
 mod radios;
 mod recovery;
 mod safe_mode;

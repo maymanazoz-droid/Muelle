@@ -608,6 +608,11 @@ pub(super) unsafe extern "system" fn wndproc(
                 w.0 == 1,
             ))))
         }),
+        crate::switcher::QUICK_LOOK => with_app_then("vista rápida", |_| {
+            Ok(Some(Outside::Surface(crate::surfaces::Surface::QuickLook(
+                w.0 as isize,
+            ))))
+        }),
         crate::shortcuts::CORNER_FIRED => with_app_then("esquina activa", |app| {
             let Some(corner) = crate::shortcuts::corner_from(w.0) else {
                 return Ok(None);

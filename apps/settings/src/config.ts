@@ -147,6 +147,7 @@ export interface Config {
   iconPlates?: boolean;
   /** Alt+Tab shows the macOS app switcher instead of Windows' own. */
   appSwitcher?: boolean;
+  quickLook?: boolean;
   /** Dots for the virtual desktops in the menu bar. */
   menuBarDesktops?: boolean;
   menuBarLogoMenu?: boolean;

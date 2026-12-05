@@ -13,6 +13,7 @@ use crate::{
     launchpad::Launchpad,
     monitor_panel::MonitorPanel,
     panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
+    quick_look::QuickLook,
     sheet::{self, Placement, Sheet},
     spotlight::Spotlight,
     switcher::Switcher,
@@ -49,6 +50,8 @@ pub enum Surface {
     Desktops(POINT),
     /// The app switcher, held open by Alt; `true` starts going back.
     Switcher(bool),
+    /// Quick Look of what is selected in this Explorer window.
+    QuickLook(isize),
 }
 
 fn cursor() -> POINT {
@@ -122,6 +125,16 @@ fn open(
             };
             return sheet::run(gfx, owner, &mut switcher, placement, look);
         }
+        Surface::QuickLook(explorer) => {
+            let Some(mut quick_look) = QuickLook::new(explorer) else {
+                return Ok(());
+            };
+            let placement = Placement::Centered {
+                anchor: crate::quick_look::anchor(explorer).unwrap_or_else(cursor),
+                top: 0.12,
+            };
+            return sheet::run(gfx, owner, &mut quick_look, placement, look);
+        }
         Surface::ControlCenter(anchor) => Box::new(ControlCenter::new(anchor)),
         Surface::Battery(_) => Box::new(BatteryPanel::new()),
         Surface::Network(_) => Box::new(NetworkPanel::new()),
@@ -136,7 +149,9 @@ fn open(
         | Surface::Calendar(point)
         | Surface::Monitor(point)
         | Surface::Desktops(point) => point,
-        Surface::Launchpad | Surface::Spotlight | Surface::Switcher(_) => cursor(),
+        Surface::Launchpad | Surface::Spotlight | Surface::Switcher(_) | Surface::QuickLook(_) => {
+            cursor()
+        }
     };
     sheet::run(gfx, owner, panel.as_mut(), Placement::Below(anchor), look)
 }

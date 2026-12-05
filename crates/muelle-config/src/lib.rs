@@ -194,6 +194,10 @@ pub struct Config {
     /// Windows' window switcher. Off by default: it takes over a key every
     /// Windows user knows.
     pub app_switcher: bool,
+    /// Space in File Explorer's file list shows a large preview of the
+    /// selected file, as Quick Look does in Finder; Space or Esc closes it.
+    /// Off by default: it takes over a key Explorer users may type.
+    pub quick_look: bool,
     /// Dots in the menu bar for Windows' virtual desktops, the current one
     /// filled, when there are two or more; a click lists them to switch.
     pub menu_bar_desktops: bool,
@@ -650,6 +654,7 @@ impl Default for Config {
             launchpad: true,
             icon_plates: true,
             app_switcher: false,
+            quick_look: false,
             menu_bar_desktops: true,
             menu_bar_logo_menu: true,
             menu_bar_app_menus: true,
@@ -783,6 +788,7 @@ impl Config {
             launchpad: false,
             icon_plates: false,
             app_switcher: false,
+            quick_look: false,
             menu_bar_logo_menu: false,
             menu_bar_app_menus: false,
             menu_bar_desktops: false,
@@ -1299,6 +1305,7 @@ mod tests {
             pinned: vec!["notepad.exe".into()],
             menu_bar: true,
             app_switcher: true,
+            quick_look: true,
             ..Config::default()
         };
         let safe = config.clone().safe_mode();
@@ -1306,7 +1313,7 @@ mod tests {
         assert!(safe.menu_bar);
         assert_eq!(safe.icon_size, config.icon_size);
         assert!(!safe.macos_style && !safe.launchpad && !safe.spotlight);
-        assert!(!safe.app_switcher && !safe.hot_corners.enabled);
+        assert!(!safe.app_switcher && !safe.quick_look && !safe.hot_corners.enabled);
         assert!(!safe.menu_bar_system_monitor && !safe.menu_bar_app_menus);
         assert!(!safe.weather && !safe.mascot && !safe.ai_usage);
     }
@@ -1611,6 +1618,7 @@ mod tests {
         // The macOS features arrive on, except the Alt+Tab replacement.
         assert!(config.macos_style && config.launchpad && config.control_center);
         assert!(config.icon_plates && !config.app_switcher && config.menu_bar_desktops);
+        assert!(!config.quick_look);
         assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
         assert!(!config.menu_bar_windows_buttons);
         assert_eq!(config.spotlight_hotkey, "Alt+Space");

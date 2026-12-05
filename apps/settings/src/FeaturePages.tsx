@@ -24,6 +24,7 @@ export const MACOS_DEFAULTS = {
   launchpad: true,
   iconPlates: true,
   appSwitcher: false,
+  quickLook: false,
   menuBarDesktops: true,
   menuBarLogoMenu: true,
   menuBarAppMenus: true,
@@ -336,6 +337,7 @@ export function ShortcutsPage(props: PageProps) {
     [t.shortcutSpotlightMove, "↑ ↓  Tab"],
     [t.shortcutSpotlightOpen, "Enter"],
     [t.shortcutCalendarMonths, "← →"],
+    [t.shortcutQuickLookOpen, "Enter"],
     [t.shortcutClose, "Esc"],
   ];
   return (
@@ -345,6 +347,7 @@ export function ShortcutsPage(props: PageProps) {
           <SpotlightShortcut {...props} />
         </Row>
         <FlagRow config={config} onChange={onChange} field="appSwitcher" label={t.appSwitcher} hint={t.appSwitcherHint} />
+        <FlagRow config={config} onChange={onChange} field="quickLook" label={t.quickLook} hint={t.quickLookHint} />
       </Card>
       <Card>
         {fixed.map(([label, keys]) => (
