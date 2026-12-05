@@ -41,6 +41,11 @@ jobs:
       - name: Release build
         run: cargo build --release -p muelle -p muelle-settings
 
+      # The dock at rest on a real Windows machine: memory, CPU, handles.
+      - name: Idle measurement
+        shell: pwsh
+        run: ./scripts/measure-idle.ps1 -Exe target/release/muelle.exe -Label macos-polish
+
       - name: Size report
         shell: pwsh
         run: |
@@ -56,3 +61,23 @@ jobs:
             target/release/muelle.exe
             target/release/muelle-settings.exe
           if-no-files-found: error
+
+  # The original Muelle (this fork's main) measured the same way, for the
+  # before-and-after comparison.
+  baseline:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: base
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: base
+      - name: Release build of the original dock
+        working-directory: base
+        run: cargo build --release -p muelle
+      - name: Idle measurement
+        shell: pwsh
+        run: ./scripts/measure-idle.ps1 -Exe base/target/release/muelle.exe -Label original
