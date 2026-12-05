@@ -198,6 +198,11 @@ pub struct Config {
     /// selected file, as Quick Look does in Finder; Space or Esc closes it.
     /// Off by default: it takes over a key Explorer users may type.
     pub quick_look: bool,
+    /// Apps the user hid from Launchpad (right-click an app there), by id;
+    /// Settings lists them to show them again.
+    pub launchpad_hidden: Vec<String>,
+    /// Emptying the Trash from the dock asks first, in Muelle's own sheet.
+    pub warn_before_emptying_trash: bool,
     /// Dots in the menu bar for Windows' virtual desktops, the current one
     /// filled, when there are two or more; a click lists them to switch.
     pub menu_bar_desktops: bool,
@@ -655,6 +660,8 @@ impl Default for Config {
             icon_plates: true,
             app_switcher: false,
             quick_look: false,
+            launchpad_hidden: Vec::new(),
+            warn_before_emptying_trash: true,
             menu_bar_desktops: true,
             menu_bar_logo_menu: true,
             menu_bar_app_menus: true,
@@ -1619,6 +1626,7 @@ mod tests {
         assert!(config.macos_style && config.launchpad && config.control_center);
         assert!(config.icon_plates && !config.app_switcher && config.menu_bar_desktops);
         assert!(!config.quick_look);
+        assert!(config.launchpad_hidden.is_empty() && config.warn_before_emptying_trash);
         assert!(config.menu_bar_logo_menu && config.menu_bar_app_menus);
         assert!(!config.menu_bar_windows_buttons);
         assert_eq!(config.spotlight_hotkey, "Alt+Space");

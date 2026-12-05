@@ -83,44 +83,21 @@ unsafe fn take(text: PWSTR) -> String {
     }
 }
 
-/// Whether Launchpad shows an entry: not a link to a web page or a
-/// document, not an uninstaller or a help file.
+/// Whether Launchpad shows an entry: an app, not a link to a web page or
+/// a document, an uninstaller, help or "About …" (see
+/// `muelle_core::catalog`).
 #[must_use]
 pub fn keep(name: &str, id: &str) -> bool {
-    let lower_name = name.to_lowercase();
-    let lower_id = id.to_lowercase();
-    if name.trim().is_empty()
-        || lower_id.starts_with("http:")
-        || lower_id.starts_with("https:")
-        || lower_id.starts_with("mailto:")
-    {
-        return false;
-    }
-    const DOCUMENTS: [&str; 8] = [
-        ".url", ".txt", ".pdf", ".htm", ".html", ".chm", ".rtf", ".md",
-    ];
-    if DOCUMENTS
-        .iter()
-        .any(|extension| lower_id.ends_with(extension))
-    {
-        return false;
-    }
-    const NOISE: [&str; 6] = [
-        "uninstall",
-        "desinstalar",
-        "readme",
-        "release notes",
-        "license",
-        "documentation",
-    ];
-    !NOISE.iter().any(|word| lower_name.contains(word))
+    !muelle_core::catalog::is_noise(name, id)
 }
 
 /// Sorted by name, case-insensitively; the first of entries with the same
 /// name and id is kept.
 pub fn sort_and_dedupe(apps: &mut Vec<App>) {
     apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
-    apps.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name) && a.id == b.id);
+    // Start lists some apps twice (a shortcut for each user and for all
+    // users, or a desktop app beside its Store entry): one of a name shows.
+    apps.dedup_by(|a, b| a.name.trim().eq_ignore_ascii_case(b.name.trim()));
 }
 
 #[cfg(test)]

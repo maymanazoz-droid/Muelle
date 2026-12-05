@@ -48,6 +48,8 @@ use crate::{
 /// The grid, as macOS lays it out on a laptop display.
 const COLUMNS: usize = 7;
 const ROWS: usize = 5;
+/// The "Other" folder's place among the shown entries.
+const FOLDER: usize = usize::MAX;
 /// Posted to Launchpad's window when the helper has cached icons.
 const ICONS_READY: u32 = WM_APP + 70;
 /// Quiet time after a page shows before the next one is drawn ahead.
@@ -91,6 +93,12 @@ pub struct Launchpad {
     /// Asked of the helper already, so asked once.
     asked: HashSet<usize>,
     dots: Vec<(Hit, usize)>,
+    /// Windows' administrative tools, shown in the "Other" folder.
+    other: HashSet<usize>,
+    /// The "Other" folder is open.
+    in_folder: bool,
+    /// Apps hidden with a right-click, by id, as saved in the settings.
+    hidden: Vec<String>,
     press: Option<(f32, f32)>,
     dragging: bool,
     swipe: Swipe,
@@ -101,12 +109,25 @@ pub struct Launchpad {
 impl Launchpad {
     #[must_use]
     pub fn new() -> Self {
-        let apps = apps();
-        let shown = (0..apps.len()).collect();
-        Self {
+        let hidden = muelle_config::load(&muelle_config::default_path())
+            .ok()
+            .flatten()
+            .map(|config| config.launchpad_hidden)
+            .unwrap_or_default();
+        let apps: Vec<App> = apps()
+            .into_iter()
+            .filter(|app| !hidden.contains(&app.id))
+            .collect();
+        let other = apps
+            .iter()
+            .enumerate()
+            .filter(|(_, app)| muelle_core::catalog::is_other(&app.name, &app.id))
+            .map(|(index, _)| index)
+            .collect();
+        let mut launchpad = Self {
             apps,
             query: String::new(),
-            shown,
+            shown: Vec::new(),
             page: 0,
             cache: IconCache::default(),
             window: 0,
@@ -116,12 +137,68 @@ impl Launchpad {
             waiting: HashSet::new(),
             asked: HashSet::new(),
             dots: Vec::new(),
+            other,
+            in_folder: false,
+            hidden,
             press: None,
             dragging: false,
             swipe: Swipe::new(),
             wake: None,
             width: 0.0,
+        };
+        launchpad.shown = launchpad.entries();
+        launchpad
+    }
+
+    /// What shows for the query: every match when searching; otherwise the
+    /// apps with the "Other" folder last, or the folder's tools.
+    fn entries(&self) -> Vec<usize> {
+        if !self.query.is_empty() {
+            return search::rank(
+                self.apps.iter().map(|app| app.name.as_str()),
+                &self.query,
+                usize::MAX,
+            );
         }
+        let mut entries: Vec<usize> = (0..self.apps.len())
+            .filter(|index| self.other.contains(index) == self.in_folder)
+            .collect();
+        if !self.in_folder && !self.other.is_empty() {
+            entries.push(FOLDER);
+        }
+        entries
+    }
+
+    /// The folder's first tools, for its tile.
+    fn folder_preview(&self) -> Vec<usize> {
+        let mut tools: Vec<usize> = self.other.iter().copied().collect();
+        tools.sort_unstable();
+        tools.truncate(4);
+        tools
+    }
+
+    /// Hides `index` from Launchpad and saves it, so Settings can show it
+    /// again.
+    fn hide(&mut self, index: usize) -> Reply {
+        let Some(app) = self.apps.get(index) else {
+            return Reply::Nothing;
+        };
+        self.hidden.push(app.id.clone());
+        let patch = serde_json::Map::from_iter([(
+            "launchpadHidden".to_owned(),
+            serde_json::json!(self.hidden),
+        )]);
+        if let Err(error) = muelle_config::update_preferences(&muelle_config::default_path(), patch)
+        {
+            muelle_shell::log::line(&format!("launchpad: ocultar: {error}"));
+        }
+        self.shown.retain(|&shown| shown != index);
+        self.other.remove(&index);
+        let page = self.page.min(self.pages() - 1);
+        self.forget_pages();
+        self.page = page;
+        self.place_strip(0.0, false);
+        Reply::Redraw
     }
 
     fn per_page() -> usize {
@@ -151,11 +228,10 @@ impl Launchpad {
     }
 
     fn filter(&mut self) {
-        self.shown = search::rank(
-            self.apps.iter().map(|app| app.name.as_str()),
-            &self.query,
-            usize::MAX,
-        );
+        if !self.query.is_empty() {
+            self.in_folder = false;
+        }
+        self.shown = self.entries();
         self.page = 0;
         self.swipe = Swipe::new();
         self.forget_pages();
@@ -236,7 +312,12 @@ impl Launchpad {
         self.place_strip(pull, false);
     }
 
-    fn launch(&self, index: usize) -> Reply {
+    fn launch(&mut self, index: usize) -> Reply {
+        if index == FOLDER {
+            self.in_folder = true;
+            self.filter();
+            return Reply::Redraw;
+        }
         if let Some(app) = self.apps.get(index)
             && let Err(error) = muelle_shell::launcher::open(&app.id)
         {
@@ -252,8 +333,12 @@ impl Launchpad {
         let height = (cx.screen.bottom - cx.screen.top) as f32;
         let top = cx.px(36.0) + cx.px(30.0) + cx.px(40.0);
         let bottom = height - cx.px(150.0);
-        let side_margin = width * 0.12;
-        let cell_w = (width - 2.0 * side_margin) / COLUMNS as f32;
+        // Cells as wide as a macOS Launchpad's, narrower when the display
+        // is; the grid is centred, so no column ever runs off the edge.
+        let cell_w = ((width - 2.0 * cx.px(24.0)) / COLUMNS as f32)
+            .min(cx.px(tokens::size::LAUNCHPAD_ICON) * 2.1)
+            .max(1.0);
+        let side_margin = ((width - cell_w * COLUMNS as f32) / 2.0).max(0.0);
         let cell_h = ((bottom - top) / ROWS as f32).max(cx.px(90.0));
         let icon_side = cx
             .px(tokens::size::LAUNCHPAD_ICON)
@@ -292,6 +377,14 @@ impl Launchpad {
             let x = side_margin + column as f32 * cell_w;
             let y = top + row as f32 * cell_h;
             let icon_x = x + (cell_w - icon_side) / 2.0;
+            if index == FOLDER {
+                self.draw_folder(cx, &cells, (icon_x, y, icon_side), cell_w)?;
+                hits.push((
+                    Hit::new(x, y - cx.px(4.0), cell_w, icon_side + cx.px(28.0)),
+                    index,
+                ));
+                continue;
+            }
             let app = &self.apps[index];
             let icon = self.cache.cached(&app.id, icon_side as u32);
             if let Some(visual) = &icon
@@ -347,6 +440,70 @@ impl Launchpad {
         strip.Children()?.InsertAtTop(&container)?;
         self.pages.insert(page, (container, hits));
         crate::helper::cache_icons(missing, icon_side as u32, self.window, ICONS_READY);
+        Ok(())
+    }
+
+    /// The "Other" folder: a frosted tile with its first tools in a 2×2
+    /// grid, as a macOS Launchpad folder.
+    fn draw_folder(
+        &self,
+        cx: &Context,
+        cells: &VisualCollection,
+        (x, y, side): (f32, f32, f32),
+        cell_w: f32,
+    ) -> Result<()> {
+        sheet::rounded(
+            cx,
+            cells,
+            (x, y, side, side),
+            side * 0.225,
+            rgba(255, 255, 255, 56),
+        )?;
+        let gap = side * 0.1;
+        let mini = (side - 3.0 * gap) / 2.0;
+        for (slot, index) in self.folder_preview().into_iter().enumerate() {
+            let Some(app) = self.apps.get(index) else {
+                continue;
+            };
+            let Some(visual) = self.cache.cached(&app.id, mini as u32) else {
+                continue;
+            };
+            let Ok(brush) = cx.gfx.app_icon_brush(
+                &visual.icon,
+                mini as u32,
+                cx.look.light,
+                crate::tokens::icon_plates(),
+            ) else {
+                continue;
+            };
+            let (row, column) = ((slot / 2) as f32, (slot % 2) as f32);
+            sheet::place(
+                cx,
+                cells,
+                &brush.cast()?,
+                (
+                    x + gap + column * (mini + gap),
+                    y + gap + row * (mini + gap),
+                    mini,
+                    mini,
+                ),
+            )?;
+        }
+        let label = cx.gfx.text_brush_fitted(
+            "Other",
+            cx.scale,
+            12.0,
+            false,
+            Ink::Light,
+            cell_w - cx.px(10.0),
+        )?;
+        sheet::label(
+            cx,
+            cells,
+            &label,
+            x + (side - label.width) / 2.0,
+            y + side + cx.px(6.0),
+        )?;
         Ok(())
     }
 
@@ -611,7 +768,11 @@ impl Sheet for Launchpad {
     fn key(&mut self, cx: &Context, key: u16) -> Reply {
         match key {
             k if k == VK_ESCAPE.0 => {
-                if self.query.is_empty() {
+                if self.query.is_empty() && self.in_folder {
+                    self.in_folder = false;
+                    self.filter();
+                    Reply::Redraw
+                } else if self.query.is_empty() {
                     Reply::Close
                 } else {
                     self.query.clear();
@@ -641,6 +802,13 @@ impl Sheet for Launchpad {
 
     fn query(&self) -> Option<&str> {
         Some(&self.query)
+    }
+
+    fn secondary(&mut self, _cx: &Context, x: f32, y: f32) -> Reply {
+        match self.hits().iter().find(|(hit, _)| hit.contains(x, y)) {
+            Some(&(_, index)) if index != FOLDER => self.hide(index),
+            _ => Reply::Nothing,
+        }
     }
 
     fn text(&mut self, _cx: &Context, typed: char) -> Reply {

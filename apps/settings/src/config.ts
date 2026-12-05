@@ -143,6 +143,10 @@ export interface Config {
   macosStyle?: boolean;
   /** The first dock button opens Launchpad instead of Start. */
   launchpad?: boolean;
+  /** Apps hidden from Launchpad with a right-click, by id. */
+  launchpadHidden?: string[];
+  /** Ask before Empty Trash erases the Recycle Bin. */
+  warnBeforeEmptyingTrash?: boolean;
   /** Free-form icons sit on a light rounded square, as on macOS. */
   iconPlates?: boolean;
   /** Alt+Tab shows the macOS app switcher instead of Windows' own. */

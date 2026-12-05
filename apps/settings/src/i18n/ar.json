@@ -305,5 +305,10 @@
   "dynamicWallpaper": "خلفية ديناميكية",
   "dynamicWallpaperHint": "صورة للوضع الفاتح وصورة للوضع الداكن، والـ Dock يبدّل بينهم لما ويندوز يغيّر الوضع.",
   "dynamicWallpaperLight": "الوضع الفاتح",
-  "dynamicWallpaperDark": "الوضع الداكن"
+  "dynamicWallpaperDark": "الوضع الداكن",
+  "launchpadHiddenTitle": "مخفية من Launchpad",
+  "launchpadHiddenNone": "انقر بزر الماوس الأيمن على تطبيق في Launchpad لإخفائه؛ التطبيقات المخفية تظهر هنا.",
+  "launchpadUnhide": "إظهار",
+  "warnBeforeEmptyingTrash": "التحذير قبل إفراغ سلة المحذوفات",
+  "warnBeforeEmptyingTrashHint": "يسأل «إفراغ السلة» أولاً في نافذة Muelle الخاصة، ويعرض عدد العناصر التي ستُحذف."
 }

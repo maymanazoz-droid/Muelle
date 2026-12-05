@@ -645,6 +645,15 @@ export function App() {
                 </FeatureTiles>
               </Card>
               <Card>
+                <Row icon={<SettingIcon name="trash" />} label={t.warnBeforeEmptyingTrash} hint={t.warnBeforeEmptyingTrashHint}>
+                  <Toggle
+                    label={t.warnBeforeEmptyingTrash}
+                    checked={config.warnBeforeEmptyingTrash ?? true}
+                    onChange={(warnBeforeEmptyingTrash) => update({ warnBeforeEmptyingTrash })}
+                  />
+                </Row>
+              </Card>
+              <Card>
                 <Row icon={<SettingIcon name="folder" />} label={t.shortcutsFolder} hint={config.shortcutsFolder ?? t.shortcutsFolderHint}>
                   <div className="push-group">
                     {config.shortcutsFolder ? (

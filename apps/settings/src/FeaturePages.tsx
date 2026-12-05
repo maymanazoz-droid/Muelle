@@ -135,11 +135,40 @@ export function MenuBarMacosRows({ config, texts: t, onChange }: PageProps) {
   );
 }
 
+/** A readable name for a hidden app's id: a shortcut's file name, or a Store app's package name. */
+export function hiddenAppName(id: string): string {
+  const last = id.split(/[\\/]/).pop() ?? id;
+  const file = last.replace(/\.(lnk|exe|url)$/i, "");
+  const store = file.match(/^([^_!]+)_[^!]*!/);
+  const name = store ? store[1].split(".").pop() ?? store[1] : file;
+  return name || id;
+}
+
 export function LaunchpadPage({ config, texts: t, onChange }: PageProps) {
+  const hidden = config.launchpadHidden ?? [];
   return (
-    <Card>
-      <FlagRow config={config} onChange={onChange} field="launchpad" label={t.launchpad} hint={t.launchpadHint} />
-    </Card>
+    <>
+      <Card>
+        <FlagRow config={config} onChange={onChange} field="launchpad" label={t.launchpad} hint={t.launchpadHint} />
+      </Card>
+      <Card title={t.launchpadHiddenTitle}>
+        {hidden.length === 0 ? (
+          <p className="card-note row-hint">{t.launchpadHiddenNone}</p>
+        ) : (
+          hidden.map((id) => (
+            <Row key={id} label={hiddenAppName(id)} hint={id}>
+              <button
+                type="button"
+                className="push"
+                onClick={() => onChange({ launchpadHidden: hidden.filter((other) => other !== id) })}
+              >
+                {t.launchpadUnhide}
+              </button>
+            </Row>
+          ))
+        )}
+      </Card>
+    </>
   );
 }
 

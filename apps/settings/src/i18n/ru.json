@@ -305,5 +305,10 @@
   "dynamicWallpaper": "Dynamic wallpaper",
   "dynamicWallpaperHint": "One picture in light mode and another in dark mode, changed by the dock when Windows changes mode.",
   "dynamicWallpaperLight": "Light mode",
-  "dynamicWallpaperDark": "Dark mode"
+  "dynamicWallpaperDark": "Dark mode",
+  "launchpadHiddenTitle": "Hidden from Launchpad",
+  "launchpadHiddenNone": "Right-click an app in Launchpad to hide it; hidden apps are listed here.",
+  "launchpadUnhide": "Show",
+  "warnBeforeEmptyingTrash": "Warn before emptying the Trash",
+  "warnBeforeEmptyingTrashHint": "Empty Trash asks first, in Muelle's own sheet, and shows how many items will be erased."
 }

@@ -47,7 +47,7 @@ use windows::{
                 SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE,
                 WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN,
                 WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN,
-                WM_SETCURSOR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW,
+                WM_RBUTTONUP, WM_SETCURSOR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW,
                 WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
@@ -150,6 +150,10 @@ pub trait Sheet {
         Reply::Nothing
     }
     fn pointer_up(&mut self, _cx: &Context, _x: f32, _y: f32) -> Reply {
+        Reply::Nothing
+    }
+    /// A right-click at `x`, `y`.
+    fn secondary(&mut self, _cx: &Context, _x: f32, _y: f32) -> Reply {
         Reply::Nothing
     }
     fn wheel(&mut self, _cx: &Context, _delta: i16) -> Reply {
@@ -543,11 +547,14 @@ impl<'a> Host<'a> {
             WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
                 if !inside && !self.full_screen {
                     Reply::Close
-                } else {
-                    self.pressed = msg.message == WM_LBUTTONDOWN;
+                } else if msg.message == WM_LBUTTONDOWN {
+                    self.pressed = true;
                     self.sheet.pointer_down(&self.cx, x, y)
+                } else {
+                    Reply::Nothing
                 }
             }
+            WM_RBUTTONUP if inside => self.sheet.secondary(&self.cx, x, y),
             WM_LBUTTONUP => {
                 let was_pressed = std::mem::take(&mut self.pressed);
                 if !was_pressed && !armed {

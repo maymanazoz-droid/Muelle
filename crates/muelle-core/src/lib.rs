@@ -4,6 +4,7 @@ pub mod attention;
 pub mod bounce;
 pub mod calc;
 pub mod calendar;
+pub mod catalog;
 pub mod corners;
 pub mod desktops;
 pub mod frame;
