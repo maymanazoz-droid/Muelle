@@ -45,6 +45,10 @@ jobs:
       - name: Idle measurement
         shell: pwsh
         run: ./scripts/measure-idle.ps1 -Exe target/release/muelle.exe -Label macos-polish
+      # The same with the laptop's settings: menu bar on, liquid glass.
+      - name: Idle measurement, laptop settings
+        shell: pwsh
+        run: ./scripts/measure-idle.ps1 -Exe target/release/muelle.exe -Label macos-polish-laptop -Config '{"appearance":"liquidGlass","menuBar":true,"genie":true,"magnification":true,"menuBarSystemMonitor":false,"aiUsage":false,"weather":false,"mascot":false}'
 
       - name: Size report
         shell: pwsh
@@ -81,3 +85,6 @@ jobs:
       - name: Idle measurement
         shell: pwsh
         run: ./scripts/measure-idle.ps1 -Exe base/target/release/muelle.exe -Label original
+      - name: Idle measurement, laptop settings
+        shell: pwsh
+        run: ./scripts/measure-idle.ps1 -Exe base/target/release/muelle.exe -Label original-laptop -Config '{"appearance":"liquidGlass","menuBar":true,"genie":true,"magnification":true,"menuBarSystemMonitor":false,"aiUsage":false,"weather":false,"mascot":false}'

@@ -11,10 +11,19 @@ param(
     [Parameter(Mandatory)] [string] $Label,
     [string] $Json = "idle-$Label.json",
     [int] $SettleSeconds = 45,
-    [int] $IdleSeconds = 60
+    [int] $IdleSeconds = 60,
+    # A config.json to start from (JSON text); none starts from the defaults.
+    [string] $Config = ''
 )
 
 $ErrorActionPreference = 'Stop'
+$configDir = Join-Path $env:APPDATA 'Muelle'
+$configFile = Join-Path $configDir 'config.json'
+Remove-Item -Force -ErrorAction SilentlyContinue $configFile
+if ($Config) {
+    New-Item -ItemType Directory -Force $configDir | Out-Null
+    Set-Content -Encoding utf8NoBOM $configFile $Config
+}
 $process = Start-Process -FilePath $Exe -PassThru
 Start-Sleep -Seconds $SettleSeconds
 $process.Refresh()
@@ -55,6 +64,8 @@ $result = [ordered]@{
     threads           = "$threadsStart -> $($process.Threads.Count)"
 }
 Stop-Process -Id $process.Id -Force
+Start-Sleep -Seconds 2
+Remove-Item -Force -ErrorAction SilentlyContinue $configFile
 $result | ConvertTo-Json | Set-Content -Encoding utf8NoBOM $Json
 $result | Format-List | Out-String | Write-Host
 
