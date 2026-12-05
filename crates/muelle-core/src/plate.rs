@@ -46,9 +46,45 @@ pub fn needs_plate(width: u32, height: u32, bgra: &[u8]) -> bool {
     coverage < 0.72 || span < 0.86
 }
 
+/// The share of the icon's square its tile or plate takes, centred: every
+/// icon is drawn this size, so the grid reads as one row of equal tiles.
+pub const TILE: f32 = 0.84;
+
+/// Whether the icon is mostly light (a white glyph, as Store apps give for
+/// dark taskbars), so a light plate would hide it: the alpha-weighted mean
+/// luminance of its pixels (premultiplied BGRA) is high.
+#[must_use]
+pub fn is_light(bgra: &[u8]) -> bool {
+    let (mut weight, mut sum) = (0.0f64, 0.0f64);
+    for px in bgra.as_chunks::<4>().0 {
+        let alpha = f64::from(px[3]);
+        if alpha < 16.0 {
+            continue;
+        }
+        // Premultiplied: divide by alpha for the colour itself.
+        let channel = |value: u8| f64::from(value) / alpha;
+        let luminance = 0.0722 * channel(px[0]) + 0.7152 * channel(px[1]) + 0.2126 * channel(px[2]);
+        weight += alpha;
+        sum += alpha * luminance;
+    }
+    weight > 0.0 && sum / weight > 0.78
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn light_glyphs_are_told_from_dark_ones() {
+        let white = [255u8, 255, 255, 255].repeat(16);
+        let black = [0u8, 0, 0, 255].repeat(16);
+        let clear = [0u8; 64];
+        assert!(is_light(&white));
+        assert!(!is_light(&black));
+        assert!(!is_light(&clear));
+        // Half-transparent white is still white.
+        assert!(is_light(&[128u8, 128, 128, 128].repeat(16)));
+    }
 
     /// A `side` × `side` image painted where `inside` says.
     fn image(side: u32, inside: impl Fn(f32, f32) -> bool) -> Vec<u8> {

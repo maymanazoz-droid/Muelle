@@ -47,8 +47,9 @@ use windows::{
                     D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
                     D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
                 },
-                D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_OPTIONS_NONE,
-                D2D1_BITMAP_PROPERTIES1, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_CAP_STYLE_ROUND,
+                D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_BRUSH_PROPERTIES1,
+                D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
+                D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_CAP_STYLE_ROUND,
                 D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED, D2D1_COLOR_SPACE_SRGB,
                 D2D1_DASH_STYLE_SOLID, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
                 D2D1_EXTEND_MODE_CLAMP, D2D1_INTERPOLATION_MODE,
@@ -56,8 +57,8 @@ use windows::{
                 D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_LINE_JOIN_ROUND,
                 D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_PRIMITIVE_BLEND_COPY,
                 D2D1_PRIMITIVE_BLEND_SOURCE_OVER, D2D1_ROUNDED_RECT, D2D1_STROKE_STYLE_PROPERTIES,
-                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1CreateDevice, ID2D1Device, ID2D1DeviceContext,
-                ID2D1Multithread, ID2D1PathGeometry,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1CreateDevice, ID2D1Bitmap1, ID2D1Device,
+                ID2D1DeviceContext, ID2D1Multithread, ID2D1PathGeometry,
             },
             Direct3D::D3D_DRIVER_TYPE_WARP,
             Direct3D11::{
@@ -361,8 +362,10 @@ impl Gfx {
         })
     }
 
-    /// An app's icon as the dock and Launchpad draw it: on a plate when
-    /// `plates` is on and the icon is not already a tile.
+    /// An app's icon as the dock and Launchpad draw it. With `plates` on,
+    /// every icon takes the same rounded box, as macOS draws them: an icon
+    /// that is already a tile is cut to that box, any other sits on a plate
+    /// of that size.
     #[allow(dead_code)]
     pub fn app_icon_brush(
         &self,
@@ -371,11 +374,58 @@ impl Gfx {
         light: bool,
         plates: bool,
     ) -> Result<CompositionSurfaceBrush> {
-        if plates && muelle_core::plate::needs_plate(icon.width, icon.height, &icon.bgra) {
+        if !plates {
+            self.icon_brush(icon, side)
+        } else if muelle_core::plate::needs_plate(icon.width, icon.height, &icon.bgra) {
             self.plated_icon_brush(icon, side, light)
         } else {
-            self.icon_brush(icon, side)
+            self.tile_icon_brush(icon, side)
         }
+    }
+
+    /// An icon that is already a tile, cut to the plates' rounded box.
+    #[allow(dead_code)]
+    pub fn tile_icon_brush(&self, icon: &IconImage, side: u32) -> Result<CompositionSurfaceBrush> {
+        use muelle_core::plate::{RADIUS, TILE};
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let plate = (size * TILE).round();
+            let inset = ((size - plate) / 2.0).round();
+            let shape = D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: inset,
+                    top: inset,
+                    right: inset + plate,
+                    bottom: inset + plate,
+                },
+                radiusX: plate * RADIUS,
+                radiusY: plate * RADIUS,
+            };
+            // SAFETY: The bitmap and brush live through the fill.
+            unsafe {
+                let bitmap = icon_bitmap(dc, icon)?;
+                let brush = dc.CreateBitmapBrush(
+                    &bitmap,
+                    Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                        interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    }),
+                    None,
+                )?;
+                let scale = Matrix3x2 {
+                    M11: plate / icon.width.max(1) as f32,
+                    M12: 0.0,
+                    M21: 0.0,
+                    M22: plate / icon.height.max(1) as f32,
+                    M31: inset,
+                    M32: inset,
+                };
+                brush.SetTransform(&scale);
+                dc.FillRoundedRectangle(&shape, &brush);
+            }
+            Ok(())
+        })
     }
 
     /// `icon` on a macOS plate: a light (or, in dark mode, graphite) rounded
@@ -387,27 +437,37 @@ impl Gfx {
         side: u32,
         light: bool,
     ) -> Result<CompositionSurfaceBrush> {
-        use muelle_core::plate::{INSET, RADIUS};
+        use muelle_core::plate::{INSET, RADIUS, TILE};
         let size = side as f32;
+        // A white glyph would vanish on a light plate: it gets a graphite
+        // one. Every other icon sits on a light plate, in either theme.
+        let graphite = muelle_core::plate::is_light(&icon.bgra);
         self.draw(side, side, |dc| {
-            let inset = size * 0.08;
+            let plate = (size * TILE).round();
+            let inset = ((size - plate) / 2.0).round();
             let tile = D2D_RECT_F {
                 left: inset,
                 top: inset,
                 right: size - inset,
                 bottom: size - inset,
             };
-            let plate = size - 2.0 * inset;
             let shape = D2D1_ROUNDED_RECT {
                 rect: tile,
                 radiusX: plate * RADIUS,
                 radiusY: plate * RADIUS,
             };
-            let (top, bottom, edge) = if light {
+            let (top, bottom, edge) = if !graphite && light {
                 (
                     rgb(1.0, 1.0, 1.0, 1.0),
                     rgb(0.91, 0.91, 0.93, 1.0),
                     rgb(0.0, 0.0, 0.0, 0.12),
+                )
+            } else if !graphite {
+                // Slightly dimmer in dark mode, so it does not glare.
+                (
+                    rgb(0.93, 0.93, 0.95, 1.0),
+                    rgb(0.83, 0.83, 0.86, 1.0),
+                    rgb(1.0, 1.0, 1.0, 0.16),
                 )
             } else {
                 (
@@ -2283,13 +2343,8 @@ fn draw_image(
     draw_image_in(dc, image, dest, interpolation)
 }
 
-/// Draws `image` stretched over `dest`.
-fn draw_image_in(
-    dc: &ID2D1DeviceContext,
-    image: &IconImage,
-    dest: D2D_RECT_F,
-    interpolation: D2D1_INTERPOLATION_MODE,
-) -> Result<()> {
+/// `image` as a Direct2D bitmap of this device context.
+fn icon_bitmap(dc: &ID2D1DeviceContext, image: &IconImage) -> Result<ID2D1Bitmap1> {
     let properties = D2D1_BITMAP_PROPERTIES1 {
         pixelFormat: D2D1_PIXEL_FORMAT {
             format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -2302,7 +2357,7 @@ fn draw_image_in(
     };
     // SAFETY: `image.bgra` contains `width * height * 4` bytes and the stride is `width * 4`.
     unsafe {
-        let bitmap = dc.CreateBitmap(
+        Ok(dc.CreateBitmap(
             D2D_SIZE_U {
                 width: image.width,
                 height: image.height,
@@ -2310,7 +2365,20 @@ fn draw_image_in(
             Some(image.bgra.as_ptr().cast()),
             image.width * 4,
             &properties,
-        )?;
+        )?)
+    }
+}
+
+/// Draws `image` stretched over `dest`.
+fn draw_image_in(
+    dc: &ID2D1DeviceContext,
+    image: &IconImage,
+    dest: D2D_RECT_F,
+    interpolation: D2D1_INTERPOLATION_MODE,
+) -> Result<()> {
+    let bitmap = icon_bitmap(dc, image)?;
+    // SAFETY: The bitmap belongs to this device context.
+    unsafe {
         dc.DrawBitmap(&bitmap, Some(&dest), 1.0, interpolation, None, None);
     }
     Ok(())
