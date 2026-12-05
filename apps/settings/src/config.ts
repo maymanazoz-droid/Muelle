@@ -13,6 +13,7 @@ export type Language =
   | "ru";
 export type IslandStyle = "notch" | "bubble";
 export type GenieSpeed = "normal" | "fast" | "faster";
+export type MinimizeEffect = "genie" | "scale";
 export type MascotCharacter =
   | "crab"
   | "cat"
@@ -96,6 +97,8 @@ export interface Config {
   pinExplorer: boolean;
   genie: boolean;
   genieSpeed: GenieSpeed;
+  /** The genie, or a plain scale into the dock, as macOS offers. */
+  minimizeEffect?: MinimizeEffect;
   showMinimized: boolean;
   showOtherWorkspaces: boolean;
   jumpLists: boolean;

@@ -3,7 +3,7 @@
 use std::{collections::HashMap, env, sync::atomic::Ordering, thread, time::Instant};
 
 use anyhow::{Context, Result};
-use muelle_core::{attention::Attention, spring::Spring};
+use muelle_core::{attention::Attention, genie::GULP_SECONDS, spring::Spring};
 use muelle_shell::{
     appbar::AppBar,
     power,
@@ -294,6 +294,7 @@ pub fn run() -> Result<()> {
             pointed: false,
             pending_drop: None,
             bounces: HashMap::new(),
+            gulp: None,
             minimized: Vec::new(),
             thumbnails: Thumbnails::new(visual),
             flights: Vec::new(),
@@ -550,6 +551,7 @@ impl App {
         let snapshots = &mut self.snapshots;
         let mut restore = None;
         let foreground = tracker::foreground_window();
+        let mut landed = None;
         // The Alt+Tab switcher can briefly have no foreground HWND. Cancel
         // before a deferred restore gets a chance to fight the keyboard.
         let switching = unsafe {
@@ -563,6 +565,9 @@ impl App {
             if flight.take_restore(!going) {
                 restore = Some(flight.hwnd);
             }
+            if !going && !flight.is_restoring() {
+                landed = Some(flight.hwnd);
+            }
             if !going && let Some(snapshot) = flight.take_snapshot_for_restore() {
                 if snapshots.len() >= MAX_SNAPSHOTS {
                     snapshots.remove(0);
@@ -571,6 +576,19 @@ impl App {
             }
             going
         });
+        // The app's icon swallows a window that went into it.
+        if let Some(hwnd) = landed.filter(|_| !self.config.show_minimized)
+            && let Some(window) = self.windows.iter().find(|window| window.hwnd == hwnd)
+        {
+            self.gulp = Some((window.app_id.clone(), now));
+        }
+        if self
+            .gulp
+            .as_ref()
+            .is_some_and(|(_, at)| now.duration_since(*at).as_secs_f32() >= GULP_SECONDS)
+        {
+            self.gulp = None;
+        }
         if self.flights.len() != flying {
             // Confirm the windows really are minimized, or restored.
             // SAFETY: Timer on our own window.
@@ -680,6 +698,7 @@ impl App {
                 .is_some_and(|stage| stage.reorder.is_some())
             || !self.bounces.is_empty()
             || !self.flights.is_empty()
+            || self.gulp.is_some()
             || self.moving_since.is_some()
     }
 }

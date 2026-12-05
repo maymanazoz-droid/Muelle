@@ -591,6 +591,22 @@ impl App {
                 }
             }
         }
+        // The gulp: the icon a window landed in swells from its base.
+        if let Some((app, at)) = &self.gulp {
+            let factor = muelle_core::genie::gulp(now.duration_since(*at).as_secs_f32());
+            let index = self.entries.iter().position(|entry| {
+                entry.id.as_deref() == Some(app.as_str())
+                    || (entry.role == Role::Group
+                        && entry.members.iter().any(|member| member == app))
+            });
+            if let Some(rect) = index.and_then(|index| state.rects.get_mut(index)) {
+                let (width, height) = (rect.width * factor, rect.height * factor);
+                rect.x -= (width - rect.width) / 2.0;
+                rect.y -= height - rect.height;
+                rect.width = width;
+                rect.height = height;
+            }
+        }
         self.hovered = (self.hovering || self.pointed)
             .then(|| state.icon_at(&stage.layout, self.cursor, stage.gap))
             .flatten();
@@ -646,6 +662,7 @@ impl App {
         });
         let at_rest = self.amount.value == 0.0
             && self.bounces.is_empty()
+            && self.gulp.is_none()
             && self.slide.is_settled()
             && stage.reorder.is_none()
             && drag.is_none();

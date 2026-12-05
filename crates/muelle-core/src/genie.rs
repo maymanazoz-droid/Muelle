@@ -41,6 +41,50 @@ const BEND_END: f32 = 0.5;
 /// The image starts sliding at this fraction.
 const SLIDE_START: f32 = 0.15;
 
+/// The dock icon swells this much as a window lands in it...
+pub const GULP_SCALE: f32 = 0.12;
+/// ...and is back to its size after this long.
+pub const GULP_SECONDS: f32 = 0.15;
+
+/// Minimizing runs on this clock: it eases in and out, so the window
+/// starts moving on the very first frame, speeds up and lands softly.
+#[must_use]
+pub fn minimize_time(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    (1.0 - (PI * t).cos()) / 2.0
+}
+
+/// Restoring runs on this clock: fast out of the dock, slowing to a stop at
+/// full size, so the real window takes over from something at rest.
+#[must_use]
+pub fn restore_time(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// The dock icon's size, as a multiple of its own, `seconds` after a
+/// window landed in it: 1 → 1.12 → 1.
+#[must_use]
+pub fn gulp(seconds: f32) -> f32 {
+    if !(0.0..GULP_SECONDS).contains(&seconds) {
+        return 1.0;
+    }
+    1.0 + GULP_SCALE * (PI * seconds / GULP_SECONDS).sin()
+}
+
+/// The Scale effect: the window's picture at `progress` (0 = the window,
+/// 1 = the slot), a straight blend of the two rectangles.
+#[must_use]
+pub fn scaled(window: Edges, slot: Edges, progress: f32) -> Edges {
+    let mix = |a: f32, b: f32| a + (b - a) * progress;
+    Edges {
+        left: mix(window.left, slot.left),
+        top: mix(window.top, slot.top),
+        right: mix(window.right, slot.right),
+        bottom: mix(window.bottom, slot.bottom),
+    }
+}
+
 fn smoothstep(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
@@ -138,6 +182,62 @@ mod tests {
 
     fn targets(t: f32) -> Vec<Edges> {
         frame(t).iter().filter_map(|strip| strip.target).collect()
+    }
+
+    #[test]
+    fn minimizing_moves_on_its_first_frame_and_lands_softly() {
+        // 60 Hz, the fastest speed (0.25 s), a window 900 px above its slot.
+        let first = minimize_time(1.0 / 60.0 / 0.25);
+        assert!(
+            first * 900.0 >= 1.0,
+            "first frame moves {} px",
+            first * 900.0
+        );
+        assert!((minimize_time(1.0) - 1.0).abs() < 1e-6);
+        let last_step = minimize_time(1.0) - minimize_time(1.0 - 1.0 / 15.0);
+        let middle_step = minimize_time(0.5) - minimize_time(0.5 - 1.0 / 15.0);
+        assert!(last_step < middle_step / 4.0, "the landing is soft");
+        let mut previous = 0.0;
+        for step in 0..=100 {
+            let now = minimize_time(step as f32 / 100.0);
+            assert!(now >= previous);
+            previous = now;
+        }
+    }
+
+    #[test]
+    fn restoring_starts_fast_and_stops_at_rest() {
+        assert!(restore_time(0.1) > 0.25);
+        assert!((restore_time(1.0) - 1.0).abs() < 1e-6);
+        assert!(restore_time(1.0) - restore_time(0.95) < 0.001);
+    }
+
+    #[test]
+    fn the_icon_gulps_once() {
+        assert_eq!(gulp(-0.01), 1.0);
+        assert!((gulp(GULP_SECONDS / 2.0) - 1.12).abs() < 1e-4);
+        assert_eq!(gulp(GULP_SECONDS), 1.0);
+        assert!(gulp(0.01) > 1.0);
+    }
+
+    #[test]
+    fn scale_goes_from_the_window_to_the_slot() {
+        let window = Edges {
+            left: 100.0,
+            top: 100.0,
+            right: 900.0,
+            bottom: 700.0,
+        };
+        let slot = Edges {
+            left: 480.0,
+            top: 1000.0,
+            right: 540.0,
+            bottom: 1050.0,
+        };
+        assert_eq!(scaled(window, slot, 0.0), window);
+        assert_eq!(scaled(window, slot, 1.0), slot);
+        let half = scaled(window, slot, 0.5);
+        assert!((half.left - 290.0).abs() < 1e-3 && (half.bottom - 875.0).abs() < 1e-3);
     }
 
     #[test]

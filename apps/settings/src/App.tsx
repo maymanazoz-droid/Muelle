@@ -10,6 +10,7 @@ import {
   type DockAutoHideSpeed,
   type DockHidingMode,
   type GenieSpeed,
+  type MinimizeEffect,
   type MascotCharacter,
   type IslandStyle,
   type Language,
@@ -678,6 +679,17 @@ export function App() {
                     onChange={(genie) => update({ genie })}
                   />
                 </Row>
+                <SubRow label={t.minimizeEffect} hint={t.minimizeEffectHint} open={config.genie}>
+                  <Segmented<MinimizeEffect>
+                    label={t.minimizeEffect}
+                    value={config.minimizeEffect ?? "genie"}
+                    options={[
+                      { value: "genie", label: t.minimizeEffectGenie },
+                      { value: "scale", label: t.minimizeEffectScale },
+                    ]}
+                    onChange={(minimizeEffect) => update({ minimizeEffect })}
+                  />
+                </SubRow>
                 <SubRow label={t.genieSpeed} open={config.genie} stacked>
                   <VisualChoices<GenieSpeed>
                     label={t.genieSpeed}

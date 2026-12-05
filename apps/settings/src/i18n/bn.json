@@ -310,5 +310,9 @@
   "launchpadHiddenNone": "Right-click an app in Launchpad to hide it; hidden apps are listed here.",
   "launchpadUnhide": "Show",
   "warnBeforeEmptyingTrash": "Warn before emptying the Trash",
-  "warnBeforeEmptyingTrashHint": "Empty Trash asks first, in Muelle's own sheet, and shows how many items will be erased."
+  "warnBeforeEmptyingTrashHint": "Empty Trash asks first, in Muelle's own sheet, and shows how many items will be erased.",
+  "minimizeEffect": "Minimize windows using",
+  "minimizeEffectHint": "Scale starts at once and shrinks the window's live picture into the dock.",
+  "minimizeEffectGenie": "Genie effect",
+  "minimizeEffectScale": "Scale effect"
 }

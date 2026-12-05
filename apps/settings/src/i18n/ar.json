@@ -310,5 +310,9 @@
   "launchpadHiddenNone": "انقر بزر الماوس الأيمن على تطبيق في Launchpad لإخفائه؛ التطبيقات المخفية تظهر هنا.",
   "launchpadUnhide": "إظهار",
   "warnBeforeEmptyingTrash": "التحذير قبل إفراغ سلة المحذوفات",
-  "warnBeforeEmptyingTrashHint": "يسأل «إفراغ السلة» أولاً في نافذة Muelle الخاصة، ويعرض عدد العناصر التي ستُحذف."
+  "warnBeforeEmptyingTrashHint": "يسأل «إفراغ السلة» أولاً في نافذة Muelle الخاصة، ويعرض عدد العناصر التي ستُحذف.",
+  "minimizeEffect": "تصغير النوافذ باستخدام",
+  "minimizeEffectHint": "تأثير التحجيم يبدأ فوراً ويصغّر صورة النافذة الحية إلى الـ Dock.",
+  "minimizeEffectGenie": "تأثير الجني",
+  "minimizeEffectScale": "تأثير التحجيم"
 }

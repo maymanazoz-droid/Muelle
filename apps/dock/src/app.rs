@@ -782,6 +782,9 @@ pub(crate) struct App {
     pointed: bool,
     pending_drop: Option<Outside>,
     bounces: HashMap<String, Bounce>,
+    /// The app whose icon swallows a window that just minimized into it,
+    /// and when it landed.
+    gulp: Option<(String, Instant)>,
     /// Minimized windows, in the order they were minimized.
     minimized: Vec<isize>,
     thumbnails: Thumbnails,

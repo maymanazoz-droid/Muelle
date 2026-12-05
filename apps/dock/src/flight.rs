@@ -62,9 +62,10 @@ use std::{
 };
 
 use anyhow::Result;
+pub use muelle_config::MinimizeEffect;
 use muelle_core::{
     frame::DockEdge,
-    genie::{Edges, Genie},
+    genie::{self, Edges, Genie},
 };
 use muelle_shell::{icons::IconImage, screen, tracker};
 use windows::{
@@ -113,7 +114,9 @@ const HANDOVER_FRAMES: u32 = 2;
 const LANDING_START: f32 = 0.8;
 /// How long the last frame of a restore stays up, so the real window has
 /// certainly appeared underneath it.
-const SETTLE: Duration = Duration::from_millis(120);
+/// The flight already ends at rest (it eases out), so this only covers the
+/// window being drawn: about four frames.
+const SETTLE: Duration = Duration::from_millis(70);
 /// Abandon a stalled screen copy instead of keeping its overlay and frame loop alive.
 const CAPTURE_TIMEOUT: Duration = Duration::from_millis(750);
 const FLIGHT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -320,6 +323,20 @@ enum Phase {
     },
     /// A restore has reached full size and waits for the real window.
     Settling { until: Instant },
+    /// The Scale effect: the window's live thumbnail itself moves between
+    /// the window and the slot, so nothing waits for a copy of the screen.
+    Scaling {
+        thumbnail: isize,
+        /// When it started moving: once the slot is known.
+        start: Option<Instant>,
+        /// Frames waited for the slot.
+        frames: u32,
+        /// A restore at full size, waiting for the real window.
+        settle: Option<Instant>,
+        /// Screen-local rectangles of the window and of its dock slot.
+        window: Edges,
+        slot: Edges,
+    },
 }
 
 pub struct Flight {
@@ -582,7 +599,14 @@ fn launch(
 ) -> Result<()> {
     let compositor = &gfx.compositor;
     let travel = (genie.slot.bottom - genie.window.top).max(0.0);
-    let at = |progress: f32| if reverse { 1.0 - progress } else { progress };
+    // Minimizing eases in and out; restoring eases out to rest.
+    let at = |progress: f32| {
+        if reverse {
+            1.0 - genie::restore_time(progress)
+        } else {
+            genie::minimize_time(progress)
+        }
+    };
     let linear = compositor.CreateLinearEasingFunction()?;
     let duration = TimeSpan {
         Duration: (seconds * 1e7) as i64,
@@ -616,6 +640,38 @@ fn clip_at_slot(gfx: &Gfx, root: &ContainerVisual, genie: &Genie, turn: Turn) ->
     Ok(())
 }
 
+/// Moves a thumbnail to `rect` (in its window's coordinates) at `opacity`.
+fn place_thumbnail(thumbnail: isize, rect: Edges, opacity: u8) {
+    let properties = DWM_THUMBNAIL_PROPERTIES {
+        dwFlags: DWM_TNP_RECTDESTINATION
+            | DWM_TNP_VISIBLE
+            | DWM_TNP_OPACITY
+            | DWM_TNP_SOURCECLIENTAREAONLY,
+        rcDestination: RECT {
+            left: rect.left.round() as i32,
+            top: rect.top.round() as i32,
+            right: rect.right.round().max(rect.left.round() + 1.0) as i32,
+            bottom: rect.bottom.round().max(rect.top.round() + 1.0) as i32,
+        },
+        opacity,
+        fVisible: true.into(),
+        fSourceClientAreaOnly: false.into(),
+        ..Default::default()
+    };
+    // SAFETY: `thumbnail` is a live registration of this flight.
+    unsafe {
+        let _ = DwmUpdateThumbnailProperties(thumbnail, &properties);
+    }
+}
+
+/// Whether this flight brings a window back out of the dock.
+impl Flight {
+    #[must_use]
+    pub fn is_restoring(&self) -> bool {
+        self.restoring
+    }
+}
+
 fn local(rect: RECT, screen: RECT) -> Edges {
     Edges {
         left: (rect.left - screen.left) as f32,
@@ -634,6 +690,7 @@ impl Flight {
     /// thumbnail goes; `frame` is the part that showed on screen, which the
     /// genie copies and flies (the work area for a maximized window, so no
     /// strip of the menu bar or desktop around it comes along).
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         gfx: &Gfx,
         hwnd: isize,
@@ -642,7 +699,11 @@ impl Flight {
         screen: RECT,
         seconds: f32,
         edge: DockEdge,
+        effect: MinimizeEffect,
     ) -> Option<Self> {
+        if effect == MinimizeEffect::Scale {
+            return Self::start_scale(gfx, hwnd, from, screen, seconds, edge);
+        }
         let turn = Turn::new(edge, screen);
         // A timed-out GDI call cannot be cancelled safely. Keep at most one
         // outstanding copy, including a worker whose overlay was abandoned.
@@ -907,13 +968,193 @@ impl Flight {
                 true
             }
             Phase::Settling { until } => now < *until,
+            Phase::Scaling {
+                thumbnail,
+                start,
+                frames,
+                settle,
+                window,
+                slot,
+            } => {
+                if let Some(until) = settle {
+                    return now < *until;
+                }
+                let Some(start) = *start else {
+                    // No slot to go to: the window just stays minimized.
+                    *frames += 1;
+                    return *frames <= FRAMES_TO_AIM;
+                };
+                let t = now.saturating_duration_since(start).as_secs_f32() / self.seconds;
+                let (progress, opacity) = if self.restoring {
+                    (1.0 - genie::restore_time(t), 255)
+                } else {
+                    // Fades as the dock's own picture of it fades in.
+                    let fade = ((t - LANDING_START) / (1.0 - LANDING_START)).clamp(0.0, 1.0);
+                    (genie::minimize_time(t), ((1.0 - fade) * 255.0) as u8)
+                };
+                place_thumbnail(*thumbnail, genie::scaled(*window, *slot, progress), opacity);
+                if t < 1.0 {
+                    return true;
+                }
+                if !self.restoring {
+                    return false;
+                }
+                *settle = Some(now + SETTLE);
+                true
+            }
         }
+    }
+
+    /// The Scale effect's minimize: the live thumbnail goes up where the
+    /// window was and starts shrinking toward the dock on the first frame
+    /// after the slot is known. Nothing is copied from the screen.
+    fn start_scale(
+        gfx: &Gfx,
+        hwnd: isize,
+        from: RECT,
+        screen: RECT,
+        seconds: f32,
+        edge: DockEdge,
+    ) -> Option<Self> {
+        let window = local(from, screen);
+        let mut flight = Self::scaling(gfx, hwnd, window, window, screen, seconds, edge, false)?;
+        // SAFETY: Our own windows, just created: the stand-in under the
+        // (empty) overlay.
+        unsafe {
+            let _ = ShowWindow(flight.overlay, SW_SHOWNOACTIVATE);
+            if let Some(stand) = flight.stand {
+                let _ = SetWindowPos(
+                    stand,
+                    Some(flight.overlay),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+        }
+        flight.aimed = false;
+        Some(flight)
+    }
+
+    /// The Scale effect's restore: the minimized window's thumbnail grows
+    /// from its slot (`slot`) to where the window goes back (`to`), easing
+    /// out to rest. No snapshot is needed: DWM keeps a minimized window's
+    /// last picture.
+    pub fn restore_scale(
+        gfx: &Gfx,
+        hwnd: isize,
+        to: RECT,
+        slot: RECT,
+        placement: Placement,
+        seconds: f32,
+    ) -> Option<Self> {
+        let Placement {
+            screen,
+            edge,
+            behind,
+        } = placement;
+        let mut flight = Self::scaling(
+            gfx,
+            hwnd,
+            local(to, screen),
+            local(slot, screen),
+            screen,
+            seconds,
+            edge,
+            true,
+        )?;
+        if let Phase::Scaling {
+            thumbnail,
+            start,
+            slot,
+            ..
+        } = &mut flight.phase
+        {
+            place_thumbnail(*thumbnail, *slot, 255);
+            *start = Some(Instant::now());
+        }
+        show_overlay(flight.stand?, behind).ok()?;
+        Some(flight)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scaling(
+        gfx: &Gfx,
+        hwnd: isize,
+        window: Edges,
+        slot: Edges,
+        screen: RECT,
+        seconds: f32,
+        edge: DockEdge,
+        restoring: bool,
+    ) -> Option<Self> {
+        let stand = create_window(screen)?;
+        let Some((overlay, target, root)) = create_overlay(gfx, screen) else {
+            // SAFETY: Our own window, destroyed once.
+            unsafe {
+                let _ = DestroyWindow(stand);
+            }
+            return None;
+        };
+        // SAFETY: Both windows are live; destroyed here on failure, or by `Drop`.
+        let Ok(thumbnail) = (unsafe { DwmRegisterThumbnail(stand, HWND(hwnd as *mut _)) }) else {
+            // SAFETY: Our own windows, destroyed once.
+            unsafe {
+                let _ = DestroyWindow(stand);
+                let _ = DestroyWindow(overlay);
+            }
+            return None;
+        };
+        place_thumbnail(thumbnail, if restoring { slot } else { window }, 255);
+        let source = RECT {
+            left: window.left as i32 + screen.left,
+            top: window.top as i32 + screen.top,
+            right: window.right as i32 + screen.left,
+            bottom: window.bottom as i32 + screen.top,
+        };
+        Some(Self {
+            hwnd,
+            created_at: Instant::now(),
+            seconds,
+            foreground: tracker::foreground_window(),
+            overlay,
+            stand: Some(stand),
+            _target: target,
+            root,
+            screen,
+            turn: Turn::new(edge, screen),
+            source,
+            genie: Genie { window, slot },
+            aimed: true,
+            phase: Phase::Scaling {
+                thumbnail,
+                start: None,
+                frames: 0,
+                settle: None,
+                window,
+                slot,
+            },
+            restoring,
+            restore_pending: restoring,
+            captured: None,
+        })
     }
 
     /// Gives a minimize its dock slot (a screen rectangle).
     pub fn aim(&mut self, gfx: &Gfx, slot: RECT) {
         self.genie.slot = self.turn.edges(local(slot, self.screen));
         self.aimed = true;
+        if let Phase::Scaling {
+            start, slot: to, ..
+        } = &mut self.phase
+        {
+            *to = local(slot, self.screen);
+            // It moves on the next frame.
+            *start = Some(Instant::now());
+            return;
+        }
         // Without the clip the flight still works; strips would only show a
         // little below the slot.
         let _ = clip_at_slot(gfx, &self.root, &self.genie, self.turn);
@@ -954,7 +1195,15 @@ impl Flight {
     /// `true`, once, when the real window has to be restored: the restore
     /// animation has reached full size, or has ended early.
     pub fn take_restore(&mut self, finished: bool) -> bool {
-        let due = finished || matches!(self.phase, Phase::Settling { .. });
+        let due = finished
+            || matches!(
+                self.phase,
+                Phase::Settling { .. }
+                    | Phase::Scaling {
+                        settle: Some(_),
+                        ..
+                    }
+            );
         due && std::mem::take(&mut self.restore_pending)
     }
 
@@ -972,8 +1221,12 @@ impl Flight {
     /// Opacity (0..=255) of the dock's own thumbnail for this window: it
     /// fades in as the genie lands, and out as it takes off.
     pub fn landing_opacity(&self, now: Instant) -> u8 {
-        let Phase::Flying { start, .. } = &self.phase else {
-            return 0;
+        let start = match &self.phase {
+            Phase::Flying { start, .. }
+            | Phase::Scaling {
+                start: Some(start), ..
+            } => start,
+            _ => return 0,
         };
         let elapsed = now.saturating_duration_since(*start).as_secs_f32() / self.seconds;
         let t = if self.restoring {
@@ -1015,6 +1268,7 @@ impl Drop for Flight {
         // released once.
         unsafe {
             if let Phase::Standing { thumbnail, .. }
+            | Phase::Scaling { thumbnail, .. }
             | Phase::Flying {
                 stand_in: Some((thumbnail, _)),
                 ..
@@ -1278,6 +1532,7 @@ mod native_tests {
             screen,
             0.5,
             DockEdge::Bottom,
+            MinimizeEffect::Genie,
         )
         .ok_or_else(|| anyhow::anyhow!("could not create the native animation"))?;
         let overlay = flight.overlay;
