@@ -1,0 +1,182 @@
+# Drives the dock's surfaces as a person would, with SendInput, on the
+# Windows runner:
+# - typing: Alt+Space opens Spotlight, then "note"; `--open launchpad`
+#   opens Launchpad, then "note". The dock writes each query it receives
+#   to its log when MUELLE_TRACE_SHEETS is set; both must arrive.
+# - paging: the arrow keys turn Launchpad's pages; a page already drawn
+#   must start moving within 20 ms.
+# - leaks: Launchpad and Spotlight are opened and closed 30 times each;
+#   afterwards private bytes must be within 3 MB of what they were after
+#   the first opening, handles within 30 and threads within 2.
+param(
+    [Parameter(Mandatory)] [string] $Exe
+)
+
+$ErrorActionPreference = 'Stop'
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class Keys {
+    [StructLayout(LayoutKind.Sequential)]
+    struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct INPUT { public uint type; public UNION u; }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint SendInput(uint count, INPUT[] inputs, int size);
+
+    static void Send(INPUT input) {
+        if (SendInput(1, new[] { input }, Marshal.SizeOf(typeof(INPUT))) != 1)
+            throw new Exception("SendInput failed: " + Marshal.GetLastWin32Error());
+        System.Threading.Thread.Sleep(30);
+    }
+
+    public static void Key(ushort vk, bool up) {
+        var input = new INPUT { type = 1 };
+        input.u.ki.vk = vk;
+        input.u.ki.flags = up ? 2u : 0u;
+        Send(input);
+    }
+
+    public static void Tap(ushort vk) { Key(vk, false); Key(vk, true); }
+
+    public static void Type(string text) {
+        foreach (var c in text.ToUpperInvariant()) Tap((ushort)c);
+    }
+
+    // Absolute pointer position, 0..65535 across the primary display.
+    public static void MoveTo(int x, int y) {
+        var input = new INPUT { type = 0 };
+        input.u.mi.dx = x;
+        input.u.mi.dy = y;
+        input.u.mi.flags = 0x0001 | 0x8000;
+        Send(input);
+    }
+}
+'@
+
+$config = '{"menuBar":false,"spotlight":true,"spotlightHotkey":"Alt+Space"}'
+$configDir = Join-Path $env:APPDATA 'Muelle'
+New-Item -ItemType Directory -Force $configDir | Out-Null
+Set-Content -Encoding utf8NoBOM (Join-Path $configDir 'config.json') $config
+$log = Join-Path $env:LOCALAPPDATA 'Muelle\muelle.log'
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+
+$env:MUELLE_TRACE_SHEETS = '1'
+$process = Start-Process -FilePath $Exe -PassThru
+Start-Sleep -Seconds 20
+if ($process.HasExited) { throw "the dock exited while starting (code $($process.ExitCode))" }
+
+function Find-Line([string] $text) {
+    Start-Sleep -Seconds 2
+    if (-not (Test-Path $log)) { return $false }
+    return [bool](Select-String -Path $log -SimpleMatch $text -Quiet)
+}
+function Open-Launchpad {
+    & $Exe --open launchpad
+    Start-Sleep -Milliseconds 1500
+}
+function Open-Spotlight {
+    [Keys]::Key(0x12, $false)
+    [Keys]::Tap(0x20)
+    [Keys]::Key(0x12, $true)
+    Start-Sleep -Milliseconds 1200
+}
+function Close-Sheet {
+    [Keys]::Tap(0x1B)
+    [Keys]::Tap(0x1B)
+    Start-Sleep -Milliseconds 800
+}
+function Measure-Dock {
+    Start-Sleep -Seconds 5
+    $process.Refresh()
+    [pscustomobject]@{
+        PrivateMB = [math]::Round($process.PrivateMemorySize64 / 1MB, 1)
+        Handles   = $process.HandleCount
+        Threads   = $process.Threads.Count
+    }
+}
+
+$failures = @()
+$before = Measure-Dock
+
+# Typing.
+Open-Spotlight
+[Keys]::Type('note')
+if (Find-Line 'consulta: "note"') { Write-Host 'Spotlight got "note"' } else { $failures += 'Spotlight typing' }
+Close-Sheet
+
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+Open-Launchpad
+[Keys]::Type('note')
+if (Find-Line 'consulta: "note"') { Write-Host 'Launchpad got "note"' } else { $failures += 'Launchpad typing' }
+Close-Sheet
+
+# Paging: right, right, back left (a page drawn already), right.
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+Open-Launchpad
+foreach ($key in 0x27, 0x27, 0x25, 0x27) {
+    [Keys]::Tap($key)
+    Start-Sleep -Milliseconds 500
+}
+Close-Sheet
+Start-Sleep -Seconds 1
+$turns = @()
+if (Test-Path $log) {
+    $turns = Select-String -Path $log -Pattern 'página (\d+) en (\d+) ms \((.+)\)' | ForEach-Object {
+        [pscustomobject]@{
+            Page = [int]$_.Matches[0].Groups[1].Value
+            Ms = [int]$_.Matches[0].Groups[2].Value
+            Kind = $_.Matches[0].Groups[3].Value
+        }
+    }
+}
+$turns | Format-Table | Out-String | Write-Host
+$slow = @($turns | Where-Object { $_.Kind -eq 'ya dibujada' -and $_.Ms -gt 20 })
+if ($slow.Count) { $failures += "page turns over 20 ms: $($slow.Ms -join ', ')" }
+
+# Leaks.
+$first = Measure-Dock
+for ($i = 0; $i -lt 30; $i++) {
+    Open-Launchpad
+    Close-Sheet
+}
+for ($i = 0; $i -lt 30; $i++) {
+    Open-Spotlight
+    Close-Sheet
+}
+Start-Sleep -Seconds 10
+$after = Measure-Dock
+$rows = @(
+    '| Moment | Private bytes | Handles | Threads |',
+    '| --- | --- | --- | --- |',
+    "| Before any surface | $($before.PrivateMB) MB | $($before.Handles) | $($before.Threads) |",
+    "| After the first openings | $($first.PrivateMB) MB | $($first.Handles) | $($first.Threads) |",
+    "| After 30 Launchpad + 30 Spotlight | $($after.PrivateMB) MB | $($after.Handles) | $($after.Threads) |"
+)
+$rows | Write-Host
+if ($env:GITHUB_STEP_SUMMARY) {
+    @('### Surfaces opened and closed', '') + $rows + @('') | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+}
+if ($after.PrivateMB -gt $first.PrivateMB + 3) { $failures += "private bytes grew $($first.PrivateMB) -> $($after.PrivateMB) MB" }
+if ($after.Handles -gt $first.Handles + 30) { $failures += "handles grew $($first.Handles) -> $($after.Handles)" }
+if ($after.Threads -gt $first.Threads + 2) { $failures += "threads grew $($first.Threads) -> $($after.Threads)" }
+
+$process.Refresh()
+$alive = -not $process.HasExited
+if ($alive) { Stop-Process -Id $process.Id -Force }
+Start-Sleep -Seconds 1
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $configDir 'config.json')
+
+if (Test-Path $log) {
+    Write-Host '--- dock log ---'
+    Get-Content $log | Select-Object -Last 40 | Write-Host
+}
+if (-not $alive) { $failures += 'the dock exited during the test' }
+if ($failures) { throw "surface test failed: $($failures -join '; ')" }

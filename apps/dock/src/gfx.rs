@@ -73,7 +73,7 @@ use windows::{
                 DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP,
                 DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, IDWriteTextLayout,
             },
-            Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGIDevice},
+            Dxgi::{Common::DXGI_FORMAT_B8G8R8A8_UNORM, IDXGIDevice, IDXGIDevice3},
         },
         System::WinRT::Composition::{ICompositionDrawingSurfaceInterop, ICompositorInterop},
     },
@@ -205,6 +205,28 @@ impl Gfx {
         }
         Ok(())
     }
+    /// Gives back what drawing left behind once a surface has closed:
+    /// Direct2D's caches of glyphs and gradients, and the memory the
+    /// software renderer (WARP) keeps for textures it may reuse. Live
+    /// surfaces are untouched. Not per frame: drawing after it costs the
+    /// caches' warming up again.
+    #[allow(dead_code)]
+    pub(crate) fn release_caches(&self) -> Result<()> {
+        // SAFETY: Calls on this thread's own devices, under D2D's factory
+        // lock as every explicit D3D call must be.
+        unsafe {
+            let context = self.d3d.GetImmediateContext()?;
+            let dxgi: IDXGIDevice3 = self.d3d.cast()?;
+            let threading: ID2D1Multithread = self._d2d.GetFactory()?.cast()?;
+            threading.Enter();
+            self._d2d.ClearResources(0);
+            context.Flush();
+            dxgi.Trim();
+            threading.Leave();
+        }
+        Ok(())
+    }
+
     pub fn new() -> Result<Self> {
         let compositor = Compositor::new().context("inicio gráfico: crear el compositor")?;
         // SAFETY: D3D writes only to the initialized output slot; the returned

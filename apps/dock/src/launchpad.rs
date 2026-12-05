@@ -3,24 +3,37 @@
 //! with the wheel, the arrow keys or a swipe.
 //!
 //! It exists only while it shows. The list of apps is kept for a few
-//! minutes so that opening it again is quick; icons are read for the page
-//! that shows (from Muelle's icon cache on disk after the first time) and
-//! are released with the window.
+//! minutes so that opening it again is quick. Icons come from Muelle's icon
+//! cache on disk; those not there yet are drawn as tiles while a helper
+//! process reads them (see `helper`), so the shell never loads into the
+//! dock. Each page is drawn once and kept while Launchpad shows: turning a
+//! page only moves a strip of drawn pages, as a compositor animation, and
+//! a touchpad drags the strip with the fingers.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::Mutex,
     time::{Duration, Instant},
 };
 
 use anyhow::Result;
-use muelle_core::search;
-use muelle_shell::{apps::App, icon_cache::IconCache, icons::IconImage};
+use muelle_core::{
+    paging::{self, Step, Swipe},
+    search,
+};
+use muelle_shell::{apps::App, icon_cache::IconCache};
 use windows::{
     Foundation::TimeSpan,
-    UI::Composition::{CompositionBrush, VisualCollection},
-    Win32::UI::Input::KeyboardAndMouse::{
-        VK_BACK, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT,
+    UI::Composition::{CompositionBrush, ContainerVisual, VisualCollection},
+    Win32::{
+        Foundation::HWND,
+        UI::{
+            Input::KeyboardAndMouse::{
+                VK_BACK, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR,
+                VK_RETURN, VK_RIGHT, VK_UP,
+            },
+            WindowsAndMessaging::WM_APP,
+        },
     },
     core::{Interface, h},
 };
@@ -35,6 +48,10 @@ use crate::{
 /// The grid, as macOS lays it out on a laptop display.
 const COLUMNS: usize = 7;
 const ROWS: usize = 5;
+/// Posted to Launchpad's window when the helper has cached icons.
+const ICONS_READY: u32 = WM_APP + 70;
+/// Quiet time after a page shows before the next one is drawn ahead.
+const AHEAD_MS: u32 = 120;
 /// The list of apps is read again after this long.
 const INDEX_AGE: Duration = Duration::from_secs(300);
 
@@ -50,7 +67,7 @@ pub fn apps() -> Vec<App> {
     {
         return apps.clone();
     }
-    let apps = muelle_shell::apps::installed();
+    let apps = crate::helper::installed_apps();
     *index = Some((Instant::now(), apps.clone()));
     apps
 }
@@ -61,14 +78,24 @@ pub struct Launchpad {
     /// Indexes into `apps` that match the query, in the order shown.
     shown: Vec<usize>,
     page: usize,
-    icons: HashMap<String, Option<IconImage>>,
     cache: IconCache,
-    /// Where each app on the page is, and its index into `apps`.
-    hits: Vec<(Hit, usize)>,
+    window: isize,
+    /// The backdrop, drawn once.
+    backdrop: Option<ContainerVisual>,
+    /// The drawn pages side by side, one screen apart; moved to turn.
+    strip: Option<ContainerVisual>,
+    /// Each drawn page and where its apps are.
+    pages: HashMap<usize, (ContainerVisual, Vec<(Hit, usize)>)>,
+    /// Apps whose icon is not on disk yet, drawn as tiles.
+    waiting: HashSet<usize>,
+    /// Asked of the helper already, so asked once.
+    asked: HashSet<usize>,
     dots: Vec<(Hit, usize)>,
     press: Option<(f32, f32)>,
-    /// The direction of the last page turn, for its slide.
-    turned: i32,
+    dragging: bool,
+    swipe: Swipe,
+    wake: Option<u32>,
+    width: f32,
 }
 
 impl Launchpad {
@@ -81,12 +108,19 @@ impl Launchpad {
             query: String::new(),
             shown,
             page: 0,
-            icons: HashMap::new(),
             cache: IconCache::default(),
-            hits: Vec::new(),
+            window: 0,
+            backdrop: None,
+            strip: None,
+            pages: HashMap::new(),
+            waiting: HashSet::new(),
+            asked: HashSet::new(),
             dots: Vec::new(),
             press: None,
-            turned: 0,
+            dragging: false,
+            swipe: Swipe::new(),
+            wake: None,
+            width: 0.0,
         }
     }
 
@@ -98,6 +132,24 @@ impl Launchpad {
         self.shown.len().div_ceil(Self::per_page()).max(1)
     }
 
+    fn has_previous(&self) -> bool {
+        self.page > 0
+    }
+
+    fn has_next(&self) -> bool {
+        self.page + 1 < self.pages()
+    }
+
+    /// Forgets the drawn pages: the apps shown changed.
+    fn forget_pages(&mut self) {
+        if let Some(strip) = &self.strip
+            && let Ok(children) = strip.Children()
+        {
+            let _ = children.RemoveAll();
+        }
+        self.pages.clear();
+    }
+
     fn filter(&mut self) {
         self.shown = search::rank(
             self.apps.iter().map(|app| app.name.as_str()),
@@ -105,17 +157,83 @@ impl Launchpad {
             usize::MAX,
         );
         self.page = 0;
-        self.turned = 0;
+        self.swipe = Swipe::new();
+        self.forget_pages();
+        self.place_strip(0.0, false);
     }
 
-    fn turn(&mut self, by: i32) -> Reply {
+    /// Moves the strip to show the current page pulled by `pull` (a part
+    /// of a page), animated or at once.
+    fn place_strip(&self, pull: f32, animated: bool) {
+        let Some(strip) = &self.strip else {
+            return;
+        };
+        let x = (-(self.page as f32) + pull) * self.width;
+        let _ = strip.StopAnimation(h!("Offset"));
+        if !animated || !muelle_shell::system::animations_enabled() {
+            let _ = strip.SetOffset(Vector3::new(x.round(), 0.0, 0.0));
+            return;
+        }
+        let slide = (|| -> windows::core::Result<()> {
+            let c = strip.Compositor()?;
+            let animation = c.CreateVector3KeyFrameAnimation()?;
+            animation.SetDuration(TimeSpan {
+                Duration: tokens::motion::PAGE_MS * 10_000,
+            })?;
+            let [x1, y1, x2, y2] = tokens::motion::EASE;
+            let ease =
+                c.CreateCubicBezierEasingFunction(Vector2::new(x1, y1), Vector2::new(x2, y2))?;
+            animation.InsertExpressionKeyFrame(0.0, h!("this.StartingValue"))?;
+            animation.InsertKeyFrameWithEasingFunction(
+                1.0,
+                Vector3::new(x.round(), 0.0, 0.0),
+                &ease,
+            )?;
+            strip.StartAnimation(h!("Offset"), &animation)?;
+            // The resting value, for what reads it after the animation.
+            strip.SetOffset(Vector3::new(x.round(), 0.0, 0.0))
+        })();
+        if slide.is_err() {
+            let _ = strip.SetOffset(Vector3::new(x.round(), 0.0, 0.0));
+        }
+    }
+
+    fn turn(&mut self, cx: &Context, by: i32) -> Reply {
         let target = (self.page as i32 + by).clamp(0, self.pages() as i32 - 1) as usize;
         if target == self.page {
+            self.place_strip(0.0, true);
             return Reply::Nothing;
         }
-        self.turned = by.signum();
         self.page = target;
+        let started = Instant::now();
+        let drawn = self.pages.contains_key(&target);
+        if let Err(error) = self.ensure_page(cx, target) {
+            muelle_shell::log::line(&format!("launchpad: página: {error:#}"));
+        }
+        self.place_strip(0.0, true);
+        sheet::trace(|| {
+            format!(
+                "launchpad: página {target} en {} ms ({})",
+                started.elapsed().as_millis(),
+                if drawn { "ya dibujada" } else { "nueva" }
+            )
+        });
+        self.wake = Some(AHEAD_MS);
+        // Only the page dots change; the pages are already drawn.
         Reply::Redraw
+    }
+
+    /// Follows a touchpad's or a drag's pull, drawing the page it reveals.
+    fn follow(&mut self, cx: &Context, pull: f32) {
+        let neighbour = if pull < 0.0 {
+            self.has_next().then(|| self.page + 1)
+        } else {
+            self.has_previous().then(|| self.page.wrapping_sub(1))
+        };
+        if let Some(page) = neighbour {
+            let _ = self.ensure_page(cx, page);
+        }
+        self.place_strip(pull, false);
     }
 
     fn launch(&self, index: usize) -> Reply {
@@ -127,13 +245,139 @@ impl Launchpad {
         Reply::Close
     }
 
-    fn icon(&mut self, id: &str, side: u32) -> Option<IconImage> {
-        if let Some(icon) = self.icons.get(id) {
-            return icon.clone();
+    /// The grid's measures on this display: top, cell width and height,
+    /// icon side and side margin.
+    fn grid(cx: &Context) -> (f32, f32, f32, f32, f32) {
+        let width = (cx.screen.right - cx.screen.left) as f32;
+        let height = (cx.screen.bottom - cx.screen.top) as f32;
+        let top = cx.px(36.0) + cx.px(30.0) + cx.px(40.0);
+        let bottom = height - cx.px(150.0);
+        let side_margin = width * 0.12;
+        let cell_w = (width - 2.0 * side_margin) / COLUMNS as f32;
+        let cell_h = ((bottom - top) / ROWS as f32).max(cx.px(90.0));
+        let icon_side = cx
+            .px(tokens::size::LAUNCHPAD_ICON)
+            .min(cell_h - cx.px(30.0))
+            .min(cell_w - cx.px(16.0))
+            .max(cx.px(32.0));
+        (top, cell_w, cell_h, icon_side, side_margin)
+    }
+
+    /// Draws `page` into the strip unless it is there already.
+    fn ensure_page(&mut self, cx: &Context, page: usize) -> Result<()> {
+        if self.pages.contains_key(&page) {
+            return Ok(());
         }
-        let icon = self.cache.get(id, side).ok().map(|visual| visual.icon);
-        self.icons.insert(id.to_owned(), icon.clone());
-        icon
+        let Some(strip) = self.strip.clone() else {
+            return Ok(());
+        };
+        let c = &cx.gfx.compositor;
+        let height = (cx.screen.bottom - cx.screen.top) as f32;
+        let container = c.CreateContainerVisual()?;
+        container.SetSize(Vector2::new(self.width, height))?;
+        container.SetOffset(Vector3::new(page as f32 * self.width, 0.0, 0.0))?;
+        let cells = container.Children()?;
+        let (top, cell_w, cell_h, icon_side, side_margin) = Self::grid(cx);
+        let mut hits = Vec::new();
+        let mut missing = Vec::new();
+        let on_page: Vec<usize> = self
+            .shown
+            .iter()
+            .skip(page * Self::per_page())
+            .take(Self::per_page())
+            .copied()
+            .collect();
+        for (slot, index) in on_page.into_iter().enumerate() {
+            let (row, column) = (slot / COLUMNS, slot % COLUMNS);
+            let x = side_margin + column as f32 * cell_w;
+            let y = top + row as f32 * cell_h;
+            let icon_x = x + (cell_w - icon_side) / 2.0;
+            let app = &self.apps[index];
+            let icon = self.cache.cached(&app.id, icon_side as u32);
+            if let Some(visual) = &icon
+                && let Ok(brush) = cx.gfx.app_icon_brush(
+                    &visual.icon,
+                    icon_side as u32,
+                    cx.look.light,
+                    crate::tokens::icon_plates(),
+                )
+            {
+                self.waiting.remove(&index);
+                sheet::place(
+                    cx,
+                    &cells,
+                    &brush.cast()?,
+                    (icon_x, y, icon_side, icon_side),
+                )?;
+            } else {
+                if icon.is_none() {
+                    self.waiting.insert(index);
+                    if self.asked.insert(index) {
+                        missing.push(app.id.clone());
+                    }
+                }
+                sheet::rounded(
+                    cx,
+                    &cells,
+                    (icon_x, y, icon_side, icon_side),
+                    icon_side * 0.225,
+                    rgba(255, 255, 255, 50),
+                )?;
+            }
+            let label = cx.gfx.text_brush_fitted(
+                &app.name,
+                cx.scale,
+                12.0,
+                false,
+                Ink::Light,
+                cell_w - cx.px(10.0),
+            )?;
+            sheet::label(
+                cx,
+                &cells,
+                &label,
+                x + (cell_w - label.width) / 2.0,
+                y + icon_side + cx.px(6.0),
+            )?;
+            hits.push((
+                Hit::new(x, y - cx.px(4.0), cell_w, icon_side + cx.px(28.0)),
+                index,
+            ));
+        }
+        strip.Children()?.InsertAtTop(&container)?;
+        self.pages.insert(page, (container, hits));
+        crate::helper::cache_icons(missing, icon_side as u32, self.window, ICONS_READY);
+        Ok(())
+    }
+
+    fn hits(&self) -> &[(Hit, usize)] {
+        self.pages
+            .get(&self.page)
+            .map_or(&[], |(_, hits)| hits.as_slice())
+    }
+
+    fn wheel_step(&mut self, cx: &Context, delta: i16, horizontal: bool) -> Reply {
+        let (previous, next) = (self.has_previous(), self.has_next());
+        let step = self
+            .swipe
+            .wheel(i32::from(delta), horizontal, previous, next);
+        if self.swipe.active() {
+            self.wake = Some(paging::GESTURE_END_MS);
+        }
+        match step {
+            Step::Turn(by) => self.turn(cx, by),
+            Step::Follow(pull) => {
+                self.follow(cx, pull);
+                Reply::Nothing
+            }
+            Step::Ignore => Reply::Nothing,
+        }
+    }
+}
+
+impl Default for Launchpad {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -146,16 +390,32 @@ impl Sheet for Launchpad {
         None
     }
 
+    fn opened(&mut self, hwnd: HWND) {
+        self.window = hwnd.0 as isize;
+    }
+
     fn build(&mut self, cx: &Context, layers: &VisualCollection) -> Result<()> {
         let c = &cx.gfx.compositor;
         let width = (cx.screen.right - cx.screen.left) as f32;
         let height = (cx.screen.bottom - cx.screen.top) as f32;
-        // The blurred desktop, darkened as macOS dims its wallpaper.
-        for brush in [
-            c.CreateHostBackdropBrush()?.cast::<CompositionBrush>()?,
-            c.CreateColorBrushWithColor(rgba(10, 12, 18, 96))?.cast()?,
-        ] {
-            sheet::place(cx, layers, &brush, (0.0, 0.0, width, height))?;
+        self.width = width;
+
+        // The blurred desktop, darkened as macOS dims its wallpaper; drawn
+        // once and put back on every redraw.
+        if self.backdrop.is_none() {
+            let backdrop = c.CreateContainerVisual()?;
+            backdrop.SetSize(Vector2::new(width, height))?;
+            let children = backdrop.Children()?;
+            for brush in [
+                c.CreateHostBackdropBrush()?.cast::<CompositionBrush>()?,
+                c.CreateColorBrushWithColor(rgba(10, 12, 18, 96))?.cast()?,
+            ] {
+                sheet::place(cx, &children, &brush, (0.0, 0.0, width, height))?;
+            }
+            self.backdrop = Some(backdrop);
+        }
+        if let Some(backdrop) = &self.backdrop {
+            layers.InsertAtTop(backdrop)?;
         }
 
         // The search field.
@@ -202,102 +462,16 @@ impl Sheet for Launchpad {
             sprite.SetOpacity(0.6)?;
         }
 
-        // The page of apps.
-        let page = c.CreateContainerVisual()?;
-        page.SetSize(Vector2::new(width, height))?;
-        let cells = page.Children()?;
-        let top = field_y + field.1 + cx.px(40.0);
-        let bottom = height - cx.px(150.0);
-        let side_margin = width * 0.12;
-        let cell_w = (width - 2.0 * side_margin) / COLUMNS as f32;
-        let cell_h = ((bottom - top) / ROWS as f32).max(cx.px(90.0));
-        let icon_side = cx
-            .px(tokens::size::LAUNCHPAD_ICON)
-            .min(cell_h - cx.px(30.0))
-            .min(cell_w - cx.px(16.0))
-            .max(cx.px(32.0));
-        self.hits.clear();
-        let start = self.page * Self::per_page();
-        let on_page: Vec<usize> = self
-            .shown
-            .iter()
-            .skip(start)
-            .take(Self::per_page())
-            .copied()
-            .collect();
-        for (slot, index) in on_page.into_iter().enumerate() {
-            let (row, column) = (slot / COLUMNS, slot % COLUMNS);
-            let x = side_margin + column as f32 * cell_w;
-            let y = top + row as f32 * cell_h;
-            let icon_x = x + (cell_w - icon_side) / 2.0;
-            let id = self.apps[index].id.clone();
-            let name = self.apps[index].name.clone();
-            if let Some(icon) = self.icon(&id, icon_side as u32)
-                && let Ok(brush) = cx.gfx.app_icon_brush(
-                    &icon,
-                    icon_side as u32,
-                    cx.look.light,
-                    crate::tokens::icon_plates(),
-                )
-            {
-                sheet::place(
-                    cx,
-                    &cells,
-                    &brush.cast()?,
-                    (icon_x, y, icon_side, icon_side),
-                )?;
-            } else {
-                sheet::rounded(
-                    cx,
-                    &cells,
-                    (icon_x, y, icon_side, icon_side),
-                    icon_side * 0.225,
-                    rgba(255, 255, 255, 50),
-                )?;
-            }
-            let label = cx.gfx.text_brush_fitted(
-                &name,
-                cx.scale,
-                12.0,
-                false,
-                Ink::Light,
-                cell_w - cx.px(10.0),
-            )?;
-            sheet::label(
-                cx,
-                &cells,
-                &label,
-                x + (cell_w - label.width) / 2.0,
-                y + icon_side + cx.px(6.0),
-            )?;
-            self.hits.push((
-                Hit::new(x, y - cx.px(4.0), cell_w, icon_side + cx.px(28.0)),
-                index,
-            ));
+        // The pages, drawn as they are first shown.
+        if self.strip.is_none() {
+            let strip = c.CreateContainerVisual()?;
+            strip.SetSize(Vector2::new(width, height))?;
+            self.strip = Some(strip);
+            self.place_strip(0.0, false);
         }
-        layers.InsertAtTop(&page)?;
-        if self.turned != 0 && muelle_shell::system::animations_enabled() {
-            let slide = c.CreateVector3KeyFrameAnimation()?;
-            slide.SetDuration(TimeSpan {
-                Duration: tokens::motion::PAGE_MS * 10_000,
-            })?;
-            slide.InsertKeyFrame(
-                0.0,
-                Vector3::new(self.turned as f32 * cx.px(120.0), 0.0, 0.0),
-            )?;
-            slide.InsertKeyFrameWithEasingFunction(
-                1.0,
-                Vector3::new(0.0, 0.0, 0.0),
-                &sheet::ease(c)?,
-            )?;
-            page.StartAnimation(h!("Offset"), &slide)?;
-            let fade = c.CreateScalarKeyFrameAnimation()?;
-            fade.SetDuration(TimeSpan {
-                Duration: 180 * 10_000,
-            })?;
-            fade.InsertKeyFrame(0.0, 0.2)?;
-            fade.InsertKeyFrame(1.0, 1.0)?;
-            page.StartAnimation(h!("Opacity"), &fade)?;
+        self.ensure_page(cx, self.page)?;
+        if let Some(strip) = &self.strip {
+            layers.InsertAtTop(strip)?;
         }
 
         // The page dots.
@@ -324,11 +498,34 @@ impl Sheet for Launchpad {
                 ));
             }
         }
+        self.wake.get_or_insert(AHEAD_MS);
         Ok(())
     }
 
     fn pointer_down(&mut self, _cx: &Context, x: f32, y: f32) -> Reply {
         self.press = Some((x, y));
+        self.dragging = false;
+        Reply::Nothing
+    }
+
+    fn pointer_move(&mut self, cx: &Context, x: f32, _y: f32, pressed: bool) -> Reply {
+        let Some((from_x, _)) = self.press else {
+            return Reply::Nothing;
+        };
+        if !pressed {
+            return Reply::Nothing;
+        }
+        let moved = x - from_x;
+        if !self.dragging && moved.abs() < cx.px(8.0) {
+            return Reply::Nothing;
+        }
+        self.dragging = true;
+        let pull = paging::resist(
+            moved / self.width.max(1.0),
+            self.has_previous(),
+            self.has_next(),
+        );
+        self.follow(cx, pull);
         Reply::Nothing
     }
 
@@ -336,17 +533,16 @@ impl Sheet for Launchpad {
         let Some((from_x, _)) = self.press.take() else {
             return Reply::Nothing;
         };
-        // A swipe turns the page.
-        let moved = x - from_x;
-        if moved.abs() > cx.px(80.0) {
-            return self.turn(if moved < 0.0 { 1 } else { -1 });
+        if std::mem::take(&mut self.dragging) {
+            let by = paging::drag_end(x - from_x, self.width, self.has_previous(), self.has_next());
+            return self.turn(cx, by);
         }
-        if let Some((_, index)) = self.hits.iter().find(|(hit, _)| hit.contains(x, y)) {
+        if let Some((_, index)) = self.hits().iter().find(|(hit, _)| hit.contains(x, y)) {
             return self.launch(*index);
         }
         if let Some((_, page)) = self.dots.iter().find(|(hit, _)| hit.contains(x, y)) {
             let by = *page as i32 - self.page as i32;
-            return self.turn(by);
+            return self.turn(cx, by);
         }
         // A click on nothing closes it, as on a Mac.
         if y > cx.px(80.0) {
@@ -355,11 +551,64 @@ impl Sheet for Launchpad {
         Reply::Nothing
     }
 
-    fn wheel(&mut self, _cx: &Context, delta: i16) -> Reply {
-        self.turn(if delta < 0 { 1 } else { -1 })
+    fn wheel(&mut self, cx: &Context, delta: i16) -> Reply {
+        self.wheel_step(cx, delta, false)
     }
 
-    fn key(&mut self, _cx: &Context, key: u16) -> Reply {
+    fn hwheel(&mut self, cx: &Context, delta: i16) -> Reply {
+        self.wheel_step(cx, delta, true)
+    }
+
+    fn wake_after(&mut self) -> Option<u32> {
+        self.wake.take()
+    }
+
+    fn wake(&mut self, cx: &Context) -> Reply {
+        if self.swipe.active() {
+            // The fingers stopped: turn or spring back.
+            let by = self.swipe.end(self.has_previous(), self.has_next());
+            return self.turn(cx, by);
+        }
+        // Quiet: draw the next page ahead, so turning to it is instant.
+        if self.has_next() {
+            let next = self.page + 1;
+            if let Err(error) = self.ensure_page(cx, next) {
+                muelle_shell::log::line(&format!("launchpad: página: {error:#}"));
+            }
+        }
+        Reply::Nothing
+    }
+
+    fn message(&mut self, _cx: &Context, message: u32, _w: usize) -> Reply {
+        if message != ICONS_READY || self.waiting.is_empty() {
+            return Reply::Nothing;
+        }
+        // Draw again the pages that showed tiles for icons now on disk.
+        let per_page = Self::per_page();
+        let stale: Vec<usize> = self
+            .pages
+            .keys()
+            .copied()
+            .filter(|page| {
+                self.shown
+                    .iter()
+                    .skip(page * per_page)
+                    .take(per_page)
+                    .any(|index| self.waiting.contains(index))
+            })
+            .collect();
+        for page in stale {
+            if let Some((container, _)) = self.pages.remove(&page)
+                && let Some(strip) = &self.strip
+                && let Ok(children) = strip.Children()
+            {
+                let _ = children.Remove(&container);
+            }
+        }
+        Reply::Redraw
+    }
+
+    fn key(&mut self, cx: &Context, key: u16) -> Reply {
         match key {
             k if k == VK_ESCAPE.0 => {
                 if self.query.is_empty() {
@@ -382,10 +631,10 @@ impl Sheet for Launchpad {
                 Some(&index) if !self.query.is_empty() => self.launch(index),
                 _ => Reply::Nothing,
             },
-            k if k == VK_RIGHT.0 || k == VK_NEXT.0 => self.turn(1),
-            k if k == VK_LEFT.0 || k == VK_PRIOR.0 => self.turn(-1),
-            k if k == VK_HOME.0 => self.turn(-(self.page as i32)),
-            k if k == VK_END.0 => self.turn(self.pages() as i32),
+            k if k == VK_RIGHT.0 || k == VK_DOWN.0 || k == VK_NEXT.0 => self.turn(cx, 1),
+            k if k == VK_LEFT.0 || k == VK_UP.0 || k == VK_PRIOR.0 => self.turn(cx, -1),
+            k if k == VK_HOME.0 => self.turn(cx, -(self.page as i32)),
+            k if k == VK_END.0 => self.turn(cx, self.pages() as i32),
             _ => Reply::Nothing,
         }
     }

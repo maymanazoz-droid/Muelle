@@ -71,6 +71,22 @@ pub fn request_quit() {
     }
 }
 
+/// Asks the running dock to open one of its surfaces (`surfaces::OPEN`),
+/// letting it take the foreground this process was given.
+pub fn request_surface(code: usize) -> bool {
+    // SAFETY: Searches for the window and posts a message with no
+    // associated data; the foreground grant names the dock's process.
+    unsafe {
+        let Ok(hwnd) = FindWindowW(WINDOW_CLASS, None) else {
+            return false;
+        };
+        let mut pid = 0;
+        windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
+        PostMessageW(Some(hwnd), crate::surfaces::OPEN, WPARAM(code), LPARAM(0)).is_ok()
+    }
+}
+
 pub(super) unsafe extern "system" fn on_console_ctrl(event: u32) -> BOOL {
     let hwnd = MAIN_WINDOW.load(Ordering::Relaxed);
     if event == CTRL_C_EVENT && hwnd != 0 {

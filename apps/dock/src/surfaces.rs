@@ -54,6 +54,33 @@ pub enum Surface {
     QuickLook(isize),
 }
 
+/// Posted to the dock's window by `muelle.exe --open <name>`: open the
+/// surface `from_code(w)`.
+pub const OPEN: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 71;
+
+/// The surfaces `--open` knows, by name and code.
+const NAMED: [(&str, usize); 3] = [("launchpad", 1), ("spotlight", 2), ("control-center", 3)];
+
+/// The code of a surface's name, for `--open`.
+#[must_use]
+pub fn code_of(name: &str) -> Option<usize> {
+    NAMED
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(name))
+        .map(|(_, code)| *code)
+}
+
+/// The surface a `--open` code asks for.
+#[must_use]
+pub fn from_code(code: usize) -> Option<Surface> {
+    match code {
+        1 => Some(Surface::Launchpad),
+        2 => Some(Surface::Spotlight),
+        3 => Some(Surface::ControlCenter(cursor())),
+        _ => None,
+    }
+}
+
 fn cursor() -> POINT {
     let mut point = POINT::default();
     // SAFETY: Writes the pointer position into a local.

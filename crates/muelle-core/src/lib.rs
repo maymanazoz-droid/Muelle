@@ -12,6 +12,7 @@ pub mod hotkey;
 pub mod layout;
 pub mod magnify;
 pub mod motion;
+pub mod paging;
 pub mod plate;
 pub mod preview;
 pub mod processes;

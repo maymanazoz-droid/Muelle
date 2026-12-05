@@ -608,6 +608,9 @@ pub(super) unsafe extern "system" fn wndproc(
                 w.0 == 1,
             ))))
         }),
+        crate::surfaces::OPEN => with_app_then("abrir superficie", |_| {
+            Ok(crate::surfaces::from_code(w.0).map(Outside::Surface))
+        }),
         crate::switcher::QUICK_LOOK => with_app_then("vista rápida", |_| {
             Ok(Some(Outside::Surface(crate::surfaces::Surface::QuickLook(
                 w.0 as isize,

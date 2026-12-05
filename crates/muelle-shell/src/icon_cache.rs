@@ -129,6 +129,42 @@ impl IconCache {
         Ok(visual)
     }
 
+    /// The icon and name of `id` if they are already known without asking
+    /// the shell: the user's own PNG, or an entry on disk that is still
+    /// valid. `None` means [`get`](Self::get) would have to load them, which
+    /// loads the shell's extensions into the calling process; Muelle's
+    /// surfaces ask a short-lived helper process for that instead.
+    #[must_use]
+    pub fn cached(&self, id: &str, size: u32) -> Option<AppVisual> {
+        if crate::browser_profiles::Profile::parse(id).is_some() {
+            return None;
+        }
+        let kept = crate::pins::kept_shortcut_for(id);
+        let source = kept.as_deref().unwrap_or(id);
+        if let Some(icon) = override_icon(source, size) {
+            return Some(AppVisual {
+                name: display_name(source),
+                icon,
+                unbadged: None,
+                avatar: None,
+            });
+        }
+        if source == recycle_bin::PARSING_NAME {
+            return None;
+        }
+        let theme = if source.starts_with(crate::tracker::APPS_FOLDER)
+            && crate::system::uses_light_theme()
+        {
+            "|light"
+        } else {
+            ""
+        };
+        let path = self.entry_path(&format!("{source}|{theme}"), size);
+        fs::read(&path)
+            .ok()
+            .and_then(|bytes| decode(&bytes, stamp_of(source)))
+    }
+
     fn entry_path(&self, id: &str, size: u32) -> PathBuf {
         let mut hasher = DefaultHasher::new();
         id.hash(&mut hasher);

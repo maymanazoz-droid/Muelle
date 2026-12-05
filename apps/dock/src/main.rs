@@ -27,6 +27,7 @@ mod folder_menu;
 mod gfx;
 mod group_view;
 mod guard;
+mod helper;
 mod launchpad;
 mod mascot;
 mod media;
@@ -91,6 +92,14 @@ fn main() -> Result<()> {
         [] => run_dock(false, false),
         [recovery::RECOVERED_FLAG] => run_dock(true, false),
         [safe_mode::FLAG] => run_dock(false, true),
+        ["--open", name] => {
+            let code = surfaces::code_of(name)
+                .with_context(|| format!("no hay una superficie llamada {name}"))?;
+            if !app::request_surface(code) {
+                bail!("Muelle no está abierto");
+            }
+            Ok(())
+        }
         ["--quit"] => {
             app::request_quit();
             Ok(())
@@ -114,6 +123,7 @@ fn main() -> Result<()> {
             guard::run(pid.parse().context("pid no válido")?, true)
         }
         ["--usage-worker"] => usage::worker_main(),
+        [helper::FLAG, rest @ ..] => helper::main(rest),
         [accessories::FLAG] => accessories::worker_main(None),
         [accessories::FLAG, visibility] => accessories::worker_main(Some(visibility)),
         [accessories::USB_FLAG] => accessories::usb_worker_main(),

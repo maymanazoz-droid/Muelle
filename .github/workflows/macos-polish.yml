@@ -41,10 +41,11 @@ jobs:
       - name: Release build
         run: cargo build --release -p muelle -p muelle-settings
 
-      # Real keystrokes into Spotlight and Launchpad's search fields.
-      - name: Typing test
+      # Real keystrokes into Spotlight and Launchpad: typing, page turns,
+      # and 60 openings for leaks.
+      - name: Surface test
         shell: pwsh
-        run: ./scripts/test-typing.ps1 -Exe target/release/muelle.exe
+        run: ./scripts/test-sheets.ps1 -Exe target/release/muelle.exe
 
       # The dock at rest on a real Windows machine: memory, CPU, handles.
       - name: Idle measurement

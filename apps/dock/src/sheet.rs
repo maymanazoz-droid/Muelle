@@ -46,9 +46,9 @@ use windows::{
                 SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetCursor, SetForegroundWindow,
                 SetTimer, SetWindowPos, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE,
                 WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN,
-                WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN, WM_SETCURSOR,
-                WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP,
-                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+                WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_RBUTTONDOWN,
+                WM_SETCURSOR, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW,
+                WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -155,6 +155,19 @@ pub trait Sheet {
     fn wheel(&mut self, _cx: &Context, _delta: i16) -> Reply {
         Reply::Nothing
     }
+    /// The horizontal wheel: a touchpad's sideways swipe. Positive is right.
+    fn hwheel(&mut self, _cx: &Context, _delta: i16) -> Reply {
+        Reply::Nothing
+    }
+    /// Asked after every event: wake the sheet once after this many
+    /// milliseconds (a later answer moves the wake). For work that waits
+    /// for quiet, such as the end of a touchpad gesture.
+    fn wake_after(&mut self) -> Option<u32> {
+        None
+    }
+    fn wake(&mut self, _cx: &Context) -> Reply {
+        Reply::Nothing
+    }
     fn key(&mut self, _cx: &Context, key: u16) -> Reply {
         if key == VK_ESCAPE.0 {
             Reply::Close
@@ -208,6 +221,7 @@ static OPEN: AtomicBool = AtomicBool::new(false);
 static CLOSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 const FOCUS_TIMER: usize = 1;
 const TICK_TIMER: usize = 2;
+const WAKE_TIMER: usize = 3;
 /// The release of the click that opened the sheet must not act in it.
 const ARM_DELAY: Duration = Duration::from_millis(250);
 
@@ -239,7 +253,11 @@ pub fn run(
     let result = Host::open(gfx, owner, sheet, placement, look).map(Host::run);
     OPEN.store(false, Ordering::Relaxed);
     CLOSE_REQUESTED.store(false, Ordering::Relaxed);
-    // Give back what the surface used: its textures and the heap they grew.
+    // Give back what the surface used: Direct2D's caches and the memory the
+    // software renderer kept for its textures, then the working set.
+    if let Err(error) = gfx.release_caches() {
+        muelle_shell::log::line(&format!("hoja: liberar memoria gráfica: {error:#}"));
+    }
     muelle_shell::power::trim_memory();
     result
 }
@@ -463,7 +481,17 @@ impl<'a> Host<'a> {
                 }
                 break;
             }
-            match self.handle(&msg) {
+            let reply = self.handle(&msg);
+            if reply.is_some()
+                && let Some(after) = self.sheet.wake_after()
+            {
+                // SAFETY: A one-shot timer of our own window, killed when it
+                // fires or the window closes.
+                unsafe {
+                    SetTimer(Some(self.hwnd), WAKE_TIMER, after.max(10), None);
+                }
+            }
+            match reply {
                 None => {
                     // SAFETY: Dispatching a message retrieved above.
                     unsafe {
@@ -494,6 +522,13 @@ impl<'a> Host<'a> {
         let armed = self.opened.elapsed() > ARM_DELAY;
         Some(match msg.message {
             WM_TIMER if msg.wParam.0 == TICK_TIMER => self.sheet.tick(&self.cx),
+            WM_TIMER if msg.wParam.0 == WAKE_TIMER => {
+                // SAFETY: Our own timer.
+                unsafe {
+                    let _ = KillTimer(Some(self.hwnd), WAKE_TIMER);
+                }
+                self.sheet.wake(&self.cx)
+            }
             message if message >= WM_APP => self.sheet.message(&self.cx, message, msg.wParam.0),
             WM_TIMER if msg.wParam.0 == FOCUS_TIMER => {
                 // SAFETY: Read-only query.
@@ -524,6 +559,9 @@ impl<'a> Host<'a> {
             WM_MOUSEWHEEL => self
                 .sheet
                 .wheel(&self.cx, ((msg.wParam.0 >> 16) & 0xFFFF) as i16),
+            WM_MOUSEHWHEEL => self
+                .sheet
+                .hwheel(&self.cx, ((msg.wParam.0 >> 16) & 0xFFFF) as i16),
             WM_KEYDOWN | WM_SYSKEYDOWN => self.sheet.key(&self.cx, msg.wParam.0 as u16),
             WM_CHAR => match char::from_u32(msg.wParam.0 as u32) {
                 Some(typed) if !typed.is_control() => {
@@ -549,6 +587,7 @@ impl<'a> Host<'a> {
                 && (foreground == self.hwnd || foreground == self.owner);
             let _ = KillTimer(Some(self.hwnd), FOCUS_TIMER);
             let _ = KillTimer(Some(self.hwnd), TICK_TIMER);
+            let _ = KillTimer(Some(self.hwnd), WAKE_TIMER);
             let _ = ReleaseCapture();
             let _ = DestroyWindow(self.hwnd);
             let _ = PostMessageW(Some(self.owner), WM_NULL, WPARAM(0), LPARAM(0));
@@ -570,11 +609,17 @@ pub fn ease(
 /// For the typing test on the Windows runner only: what is typed is the
 /// user's, so it is written down only when that test asks for it.
 fn trace_query(query: Option<&str>) {
+    if let Some(query) = query {
+        trace(|| format!("hoja, consulta: {query:?}"));
+    }
+}
+
+/// Writes `line` to the log when the Windows runner's tests ask for it
+/// (`MUELLE_TRACE_SHEETS`); costs one check otherwise.
+pub fn trace(line: impl FnOnce() -> String) {
     static TRACE: OnceLock<bool> = OnceLock::new();
-    if *TRACE.get_or_init(|| std::env::var_os("MUELLE_TRACE_SHEETS").is_some())
-        && let Some(query) = query
-    {
-        muelle_shell::log::line(&format!("hoja, consulta: {query:?}"));
+    if *TRACE.get_or_init(|| std::env::var_os("MUELLE_TRACE_SHEETS").is_some()) {
+        muelle_shell::log::line(&line());
     }
 }
 
