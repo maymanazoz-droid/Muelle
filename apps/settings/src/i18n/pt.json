@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "Ícones de notificação",
+  "trayOverflow": "Seta de ícones ocultos",
+  "trayOverflowHint": "Uma seta antes dos itens de estado abre os ícones que o Windows oculta. Alt+clique num ícone move-o entre a barra de menus e a seta.",
+  "trayShowAll": "Mostrar sempre todos os ícones",
+  "trayShowAllHint": "O ícone de cada app aparece na barra de menus, os ocultos também.",
+  "trayIconsNone": "Nenhuma app tem um ícone de notificação agora.",
+  "trayShowInMenuBar": "Mostrar na barra de menus"
 }

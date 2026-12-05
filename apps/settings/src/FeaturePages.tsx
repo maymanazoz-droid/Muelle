@@ -4,8 +4,11 @@ import {
   type HotCorners,
   HOT_CORNER_DELAY,
   SPOTLIGHT_HOTKEYS,
+  type TrayIcon,
+  setTrayShown,
+  trayIcons,
 } from "./config";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   dockPerformance,
   type DockPerformance,
@@ -29,6 +32,8 @@ export const MACOS_DEFAULTS = {
   menuBarLogoMenu: true,
   menuBarAppMenus: true,
   menuBarWindowsButtons: false,
+  menuBarTrayOverflow: true,
+  menuBarTrayShowAll: false,
   controlCenter: true,
   clockCalendar: true,
   spotlight: true,
@@ -132,6 +137,48 @@ export function MenuBarMacosRows({ config, texts: t, onChange }: PageProps) {
       <FlagRow config={config} onChange={onChange} field="menuBarAppMenus" label={t.appMenus} hint={t.appMenusHint} />
       <FlagRow config={config} onChange={onChange} field="menuBarWindowsButtons" label={t.windowsButtons} hint={t.windowsButtonsHint} />
     </>
+  );
+}
+
+/** The menu bar's notification icons: the chevron, "show all", and one
+ * switch per app that is there now, which moves its icon between the menu
+ * bar and the overflow at once (Windows' own "show on taskbar"). */
+export function TrayIconsCard({ config, texts: t, onChange }: PageProps) {
+  const [icons, setIcons] = useState<TrayIcon[] | null>(null);
+  useEffect(() => {
+    let current = true;
+    trayIcons().then((found) => { if (current) setIcons(found); }).catch(() => { if (current) setIcons([]); });
+    return () => { current = false; };
+  }, []);
+  const showAll = flag(config, "menuBarTrayShowAll");
+  const toggle = (id: string, shown: boolean) => {
+    setIcons((list) => list?.map((icon) => (icon.id === id ? { ...icon, shown } : icon)) ?? null);
+    setTrayShown(id, shown).catch(() =>
+      setIcons((list) => list?.map((icon) => (icon.id === id ? { ...icon, shown: !shown } : icon)) ?? null));
+  };
+  return (
+    <Card title={t.trayIcons}>
+      <FlagRow config={config} onChange={onChange} field="menuBarTrayOverflow" label={t.trayOverflow} hint={t.trayOverflowHint} />
+      <FlagRow config={config} onChange={onChange} field="menuBarTrayShowAll" label={t.trayShowAll} hint={t.trayShowAllHint} />
+      {icons === null ? null : icons.length === 0 ? (
+        <p className="card-note row-hint">{t.trayIconsNone}</p>
+      ) : (
+        icons.map((icon) => (
+          <Row
+            key={icon.id}
+            icon={icon.icon ? <img className="tray-icon" src={icon.icon} alt="" width={16} height={16} /> : undefined}
+            label={icon.name}
+          >
+            <Toggle
+              label={`${t.trayShowInMenuBar}: ${icon.name}`}
+              checked={showAll || icon.shown}
+              disabled={showAll}
+              onChange={(shown) => toggle(icon.id, shown)}
+            />
+          </Row>
+        ))
+      )}
+    </Card>
   );
 }
 

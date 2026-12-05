@@ -21,6 +21,7 @@ pub mod launcher;
 pub mod log;
 pub mod monitor;
 pub mod names;
+pub mod notify_icons;
 pub mod pins;
 pub mod power;
 pub mod power_mode;

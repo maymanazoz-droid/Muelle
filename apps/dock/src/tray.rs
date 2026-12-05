@@ -1,12 +1,14 @@
-//! Promoted Windows notification icons. No taskbar reveal, injection or polling.
-//! Windows remains the visibility authority. UIA and registry access run off UI.
+//! Windows notification icons: those shown on the taskbar (promoted), for
+//! the menu bar, and the hidden ones that are there now, for its overflow.
+//! No taskbar reveal, injection or polling; UIA and registry access run off
+//! the UI thread. A hidden icon is clicked by promoting it for a moment, so
+//! its button exists in the hidden taskbar, then demoting it again.
 #[cfg(test)]
 #[path = "tray/fixture.rs"]
 mod fixture;
 #[path = "tray/native.rs"]
 mod native;
-#[path = "tray/registry.rs"]
-mod registry;
+use muelle_shell::notify_icons as registry;
 pub fn registry_path() -> windows::core::PCWSTR {
     registry::PATH
 }
@@ -34,22 +36,42 @@ pub struct Icon {
     png: Arc<[u8]>,
 }
 #[derive(Clone, Default)]
-pub struct Snapshot(Arc<Vec<Icon>>);
+pub struct Snapshot {
+    icons: Arc<Vec<Icon>>,
+    hidden: Arc<Vec<Icon>>,
+}
 impl Snapshot {
+    /// Shown on the taskbar, so in the menu bar, in the taskbar's order.
     pub fn icons(&self) -> &[Icon] {
-        &self.0
+        &self.icons
     }
+    /// Hidden by Windows but there now, by name: the overflow's.
+    pub fn hidden(&self) -> &[Icon] {
+        &self.hidden
+    }
+}
+fn same(a: &Arc<Vec<Icon>>, b: &Arc<Vec<Icon>>) -> bool {
+    Arc::ptr_eq(a, b) || (a.is_empty() && b.is_empty())
 }
 impl PartialEq for Snapshot {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || (self.0.is_empty() && other.0.is_empty())
+        same(&self.icons, &other.icons) && same(&self.hidden, &other.hidden)
     }
 }
 
 enum Command {
     Refresh,
     Invoke(u64, bool),
+    /// Show on the taskbar and menu bar (`true`) or hide in the overflow.
+    Promote(u64, bool),
 }
+
+/// How long a hidden icon promoted to be clicked may take to appear.
+const APPEAR_WAIT: Duration = Duration::from_secs(2);
+/// While a promoted icon's button is awaited, how often to look again.
+const RECHECK: Duration = Duration::from_millis(100);
+/// How long it stays promoted after its click, for the app to answer it.
+const DEMOTE_AFTER: Duration = Duration::from_secs(3);
 #[derive(Clone)]
 struct Signal {
     sender: SyncSender<Command>,
@@ -94,10 +116,32 @@ impl Watch {
                     return;
                 }
                 if let Ok(mut client) = native::Client::new(events) {
+                    // Promotions left by a run that ended before undoing them.
+                    registry::demote_temporary();
                     let mut last_scan = Instant::now() - Duration::from_secs(1);
-                    let mut retry = None;
+                    let mut retry: Option<Duration> = None;
+                    // A hidden icon promoted to be clicked: (id, context, give up at).
+                    let mut waiting: Option<(u64, bool, Instant)> = None;
+                    // Icons to demote again, and when.
+                    let mut demote: Vec<(u64, Instant)> = Vec::new();
                     while !stop.load(Ordering::Acquire) {
-                        let mut command = match retry {
+                        let next = waiting
+                            .iter()
+                            .map(|w| w.2)
+                            .chain(demote.iter().map(|d| d.1))
+                            .min()
+                            .map(|at| at.saturating_duration_since(Instant::now()));
+                        let mut wait = match (retry, next) {
+                            (Some(a), Some(b)) => Some(a.min(b)),
+                            (a, b) => a.or(b),
+                        };
+                        // Waiting for a promoted icon's button: look again
+                        // shortly even without an event, for at most
+                        // APPEAR_WAIT.
+                        if waiting.is_some() {
+                            wait = Some(wait.map_or(RECHECK, |w| w.min(RECHECK)));
+                        }
+                        let mut command = match wait {
                             Some(delay) => match receiver.recv_timeout(delay) {
                                 Ok(command) => command,
                                 Err(RecvTimeoutError::Timeout) => Command::Refresh,
@@ -112,7 +156,7 @@ impl Watch {
                             break;
                         }
                         // Coalesce provider bursts without delaying user actions.
-                        if matches!(command, Command::Refresh) {
+                        if matches!(command, Command::Refresh) && waiting.is_none() {
                             let wait =
                                 Duration::from_millis(250).saturating_sub(last_scan.elapsed());
                             let until = Instant::now() + wait;
@@ -120,11 +164,11 @@ impl Watch {
                                 match receiver
                                     .recv_timeout(until.saturating_duration_since(Instant::now()))
                                 {
-                                    Ok(next @ Command::Invoke(_, _)) => {
+                                    Ok(Command::Refresh) => {}
+                                    Ok(next) => {
                                         command = next;
                                         break;
                                     }
-                                    Ok(Command::Refresh) => {}
                                     Err(_) => break,
                                 }
                             }
@@ -132,6 +176,26 @@ impl Watch {
                         }
                         if stop.load(Ordering::Acquire) {
                             break;
+                        }
+                        let now = Instant::now();
+                        demote.retain(|&(id, at)| {
+                            if at <= now {
+                                registry::set_promoted(id, false, false);
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                        if waiting.is_some_and(|w| w.2 <= now) {
+                            muelle_shell::log::line("bandeja: el icono oculto no apareció");
+                            if let Some((id, _, _)) = waiting.take() {
+                                registry::set_promoted(id, false, false);
+                            }
+                        }
+                        if let Command::Promote(id, promoted) = command {
+                            demote.retain(|d| d.0 != id);
+                            registry::set_promoted(id, promoted, false);
+                            command = Command::Refresh;
                         }
                         let records = registry::records();
                         let owners = registry::owners(&records);
@@ -155,7 +219,8 @@ impl Watch {
                             .filter_map(|r| registry::location(r, &owners).map(|rect| (r.id, rect)))
                             .collect();
                         let mut icons = Vec::new();
-                        for record in records {
+                        let mut bound = Vec::new();
+                        for record in &records {
                             let Some((_, rect)) = locations.iter().find(|(id, _)| *id == record.id)
                             else {
                                 continue;
@@ -178,8 +243,20 @@ impl Watch {
                             {
                                 continue;
                             }
+                            let mut clicked = None;
                             if let Command::Invoke(id, context) = command
                                 && id == record.id
+                            {
+                                clicked = Some(context);
+                            }
+                            if let Some((id, context, _)) = waiting
+                                && id == record.id
+                            {
+                                clicked = Some(context);
+                                waiting = None;
+                                demote.push((id, Instant::now() + DEMOTE_AFTER));
+                            }
+                            if let Some(context) = clicked
                                 && let Err(error) = native::Client::invoke(button, context)
                             {
                                 muelle_shell::log::line(&format!(
@@ -187,38 +264,40 @@ impl Watch {
                                     error.code()
                                 ));
                             }
-                            let Some(png) = registry::snapshot(record.id) else {
+                            // Promoted only for a click: it stays in the overflow.
+                            if record.temporary {
+                                continue;
+                            }
+                            let Some(icon) = icon_for(record.id, button.name.clone(), &old) else {
                                 continue;
                             };
-                            let previous = old
-                                .icons()
-                                .iter()
-                                .find(|i| i.id == record.id && i.png.as_ref() == png);
-                            let image = previous
-                                .map(|i| i.image.clone())
-                                .or_else(|| decode(&png).map(Arc::new));
-                            let Some(image) = image else {
-                                continue;
-                            };
-                            icons.push((
-                                rect.left,
-                                Icon {
-                                    id: record.id,
-                                    name: button.name.clone(),
-                                    image,
-                                    png: previous.map_or_else(|| Arc::from(png), |i| i.png.clone()),
-                                },
-                            ));
+                            bound.push(record.id);
+                            icons.push((rect.left, icon));
+                        }
+                        // A click on a hidden icon: promote it so its button
+                        // appears in the hidden taskbar; the scan after the
+                        // structure change clicks it.
+                        if let Command::Invoke(id, context) = command
+                            && !bound.contains(&id)
+                            && waiting.is_none()
+                            && records.iter().any(|r| r.id == id)
+                        {
+                            demote.retain(|d| d.0 != id);
+                            if registry::set_promoted(id, true, true) {
+                                waiting = Some((id, context, Instant::now() + APPEAR_WAIT));
+                            }
                         }
                         icons.sort_by_key(|(left, _)| *left);
                         let icons: Vec<_> = icons.into_iter().map(|(_, i)| i).collect();
-                        let changed = icons.len() != old.icons().len()
-                            || icons.iter().zip(old.icons()).any(|(a, b)| {
-                                a.id != b.id || a.name != b.name || !Arc::ptr_eq(&a.image, &b.image)
-                            });
+                        let hidden = hidden_icons(&records, &bound, &locations, &old);
+                        let changed =
+                            differs(&icons, old.icons()) || differs(&hidden, old.hidden());
                         if changed {
                             if let Ok(mut state) = output.lock() {
-                                *state = Snapshot(Arc::new(icons));
+                                *state = Snapshot {
+                                    icons: Arc::new(icons),
+                                    hidden: Arc::new(hidden),
+                                };
                             }
                             let hwnd = window.load(Ordering::Acquire);
                             if hwnd != 0 {
@@ -237,6 +316,13 @@ impl Watch {
                         last_scan = Instant::now();
                         // Refresh signals are interchangeable; leave action commands
                         // ordered rather than draining and losing a click.
+                    }
+                    // Nothing stays promoted for a click once the watch ends.
+                    if let Some((id, _, _)) = waiting {
+                        registry::set_promoted(id, false, false);
+                    }
+                    for (id, _) in demote {
+                        registry::set_promoted(id, false, false);
                     }
                 }
                 unsafe {
@@ -259,8 +345,13 @@ impl Watch {
     pub fn refresh(&self) {
         self.signal.refresh();
     }
+    /// The icon's click (`context`: its menu), hidden icons included.
     pub fn invoke(&self, id: u64, context: bool) {
         let _ = self.signal.sender.try_send(Command::Invoke(id, context));
+    }
+    /// Shows the icon in the menu bar, or moves it to the overflow.
+    pub fn promote(&self, id: u64, promoted: bool) {
+        let _ = self.signal.sender.try_send(Command::Promote(id, promoted));
     }
 }
 impl Drop for Watch {
@@ -270,6 +361,68 @@ impl Drop for Watch {
         let _ = self.signal.sender.try_send(Command::Refresh);
         // No join on UI: bounded UIA transactions and COM teardown stay on worker.
     }
+}
+
+fn differs(new: &[Icon], old: &[Icon]) -> bool {
+    new.len() != old.len()
+        || new
+            .iter()
+            .zip(old)
+            .any(|(a, b)| a.id != b.id || a.name != b.name || !Arc::ptr_eq(&a.image, &b.image))
+}
+
+/// The icon's cached picture, decoded once and kept while it is the same.
+fn icon_for(id: u64, name: String, old: &Snapshot) -> Option<Icon> {
+    let png = registry::snapshot(id)?;
+    let previous = old
+        .icons()
+        .iter()
+        .chain(old.hidden())
+        .find(|i| i.id == id && i.png.as_ref() == png);
+    let image = previous
+        .map(|i| i.image.clone())
+        .or_else(|| decode(&png).map(Arc::new))?;
+    Some(Icon {
+        id,
+        name,
+        image,
+        png: previous.map_or_else(|| Arc::from(png), |i| i.png.clone()),
+    })
+}
+
+/// Icons not on the taskbar whose app is there now: Windows knows where
+/// the icon is, or its program has a window.
+fn hidden_icons(
+    records: &[registry::Record],
+    bound: &[u64],
+    locations: &[(u64, windows::Win32::Foundation::RECT)],
+    old: &Snapshot,
+) -> Vec<Icon> {
+    let rest: Vec<&registry::Record> = records.iter().filter(|r| !bound.contains(&r.id)).collect();
+    if rest.is_empty() {
+        return Vec::new();
+    }
+    let running = registry::running();
+    let candidates: Vec<muelle_core::tray::Candidate> = rest
+        .iter()
+        .map(|record| muelle_core::tray::Candidate {
+            id: record.id,
+            executable: record
+                .executable
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            tooltip: record.tooltip.clone(),
+            alive: locations.iter().any(|(id, _)| *id == record.id)
+                || record
+                    .executable
+                    .as_ref()
+                    .is_some_and(|path| running.contains(&registry::path_key(path))),
+        })
+        .collect();
+    muelle_core::tray::select(&candidates)
+        .into_iter()
+        .filter_map(|(index, name)| icon_for(rest[index].id, name, old))
+        .collect()
 }
 
 fn decode(bytes: &[u8]) -> Option<IconImage> {

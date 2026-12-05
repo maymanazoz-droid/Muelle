@@ -23,3 +23,4 @@ pub mod safe_mode;
 pub mod search;
 pub mod spring;
 pub mod switcher;
+pub mod tray;

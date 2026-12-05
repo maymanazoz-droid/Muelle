@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "Iconos de notificación",
+  "trayOverflow": "Flecha de iconos ocultos",
+  "trayOverflowHint": "Una flecha antes de los elementos de estado abre los iconos que Windows oculta. Alt+clic en un icono lo mueve entre la barra de menús y la flecha.",
+  "trayShowAll": "Mostrar siempre todos los iconos",
+  "trayShowAllHint": "El icono de cada app aparece en la barra de menús, también los ocultos.",
+  "trayIconsNone": "Ninguna app tiene ahora un icono de notificación.",
+  "trayShowInMenuBar": "Mostrar en la barra de menús"
 }

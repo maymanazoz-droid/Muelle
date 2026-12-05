@@ -226,6 +226,12 @@ pub struct Config {
     /// Task View, Widgets and the hidden-icons arrow in the menu bar. Off by
     /// default, as macOS has none of them.
     pub menu_bar_windows_buttons: bool,
+    /// A chevron before the status items opens the notification icons
+    /// Windows hides (the taskbar's "^"), in Muelle's own popover.
+    pub menu_bar_tray_overflow: bool,
+    /// Every notification icon that is there shows in the menu bar, hidden
+    /// ones too; the chevron then has nothing to open and does not show.
+    pub menu_bar_tray_show_all: bool,
     /// Battery, Wi-Fi, volume and Control Center open Muelle's own panels;
     /// off, they open the Windows flyouts.
     pub control_center: bool,
@@ -705,6 +711,8 @@ impl Default for Config {
             menu_bar_logo_menu: true,
             menu_bar_app_menus: true,
             menu_bar_windows_buttons: false,
+            menu_bar_tray_overflow: true,
+            menu_bar_tray_show_all: false,
             control_center: true,
             clock_calendar: true,
             hot_corners: HotCorners::default(),

@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "通知图标",
+  "trayOverflow": "隐藏图标箭头",
+  "trayOverflowHint": "状态项前的箭头可打开 Windows 隐藏的图标。按住 Alt 点击图标，可在菜单栏和箭头之间移动它。",
+  "trayShowAll": "始终显示所有图标",
+  "trayShowAllHint": "每个应用的图标都显示在菜单栏中，包括隐藏的图标。",
+  "trayIconsNone": "目前没有应用显示通知图标。",
+  "trayShowInMenuBar": "在菜单栏中显示"
 }

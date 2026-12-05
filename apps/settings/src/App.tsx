@@ -58,6 +58,7 @@ import {
   LaunchpadPage,
   MacosStyleRow,
   MenuBarMacosRows,
+  TrayIconsCard,
   MonitorPage,
   ShortcutsPage,
   SpotlightPage,
@@ -810,6 +811,7 @@ export function App() {
                 </SubRow>
                 <MenuBarMacosRows config={config} texts={t} onChange={update} />
               </Card>
+              <TrayIconsCard config={config} texts={t} onChange={update} />
             </>
           ) : section === "launchpad" ? (
             <LaunchpadPage config={config} texts={t} onChange={update} />

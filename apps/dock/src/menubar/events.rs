@@ -13,7 +13,9 @@ use windows::Win32::{
     Foundation::{HWND, POINT, RECT, SYSTEMTIME},
     System::SystemInformation::GetLocalTime,
     UI::{
-        Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
+        Input::KeyboardAndMouse::{
+            GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_MENU,
+        },
         WindowsAndMessaging::{KillTimer, SetTimer},
     },
 };
@@ -200,6 +202,27 @@ impl MenuBar {
         Ok(())
     }
 
+    /// The notification icons as the tray worker last saw them.
+    pub fn tray_snapshot(&self) -> tray::Snapshot {
+        self.tray
+            .as_ref()
+            .map_or_else(tray::Snapshot::default, tray::Watch::snapshot)
+    }
+
+    /// An icon's click, or its menu, from the overflow popover.
+    pub fn tray_invoke(&self, id: u64, context: bool) {
+        if let Some(tray) = &self.tray {
+            tray.invoke(id, context);
+        }
+    }
+
+    /// Shows an icon in the menu bar, or moves it to the overflow.
+    pub fn tray_promote(&self, id: u64, promoted: bool) {
+        if let Some(tray) = &self.tray {
+            tray.promote(id, promoted);
+        }
+    }
+
     pub fn tray_context(&self, x: f32, y: f32) {
         if y < 0.0 || y >= HEIGHT * self.look.as_ref().map_or(1.0, |look| look.scale) {
             return;
@@ -296,8 +319,19 @@ impl MenuBar {
         match hit.map(|(_, _, action)| *action) {
             Some(Action::TrayIcon(id)) => {
                 if let Some(tray) = &self.tray {
-                    tray.invoke(id, false);
+                    // SAFETY: Reads the key state of this thread's input.
+                    let alt = unsafe { GetKeyState(i32::from(VK_MENU.0)) } < 0;
+                    if alt {
+                        // Alt+click moves it between the bar and the overflow.
+                        let shown = tray.snapshot().icons().iter().any(|icon| icon.id == id);
+                        tray.promote(id, !shown);
+                    } else {
+                        tray.invoke(id, false);
+                    }
                 }
+            }
+            Some(Action::TrayOverflow) => {
+                self.pending_surface = Some(Surface::TrayOverflow(point(anchor)));
             }
             Some(Action::AccessoryIndicator) => {}
             // Opened by the app from `bar_menu_at`, outside its borrow.

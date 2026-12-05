@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod navigation;
+mod tray_icons;
 mod wallpapers;
 mod weather;
 mod weather_cities;
@@ -486,7 +487,9 @@ fn main() {
             wallpapers::apply_wallpaper,
             wallpapers::prepare_wallpaper,
             wallpapers::slideshow::wallpaper_slideshow,
-            wallpapers::slideshow::set_wallpaper_slideshow
+            wallpapers::slideshow::set_wallpaper_slideshow,
+            tray_icons::tray_icons,
+            tray_icons::set_tray_shown
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

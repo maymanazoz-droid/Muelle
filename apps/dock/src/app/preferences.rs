@@ -379,6 +379,8 @@ impl App {
             logo: self.config.menu_bar_logo_menu,
             app_menus: self.config.menu_bar_app_menus,
             windows_buttons: self.config.menu_bar_windows_buttons,
+            tray_overflow: self.config.menu_bar_tray_overflow,
+            tray_show_all: self.config.menu_bar_tray_show_all,
             own_panels: self.config.control_center,
             calendar: self.config.clock_calendar,
             spotlight: self.config.spotlight,

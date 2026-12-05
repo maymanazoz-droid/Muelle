@@ -182,6 +182,11 @@ pub trait Sheet {
     fn text(&mut self, _cx: &Context, _typed: char) -> Reply {
         Reply::Nothing
     }
+    /// Opening grows it from a little under its size; false only fades it
+    /// in, for a popover that must feel instant.
+    fn grows(&self) -> bool {
+        true
+    }
     /// A click outside the sheet closes it (as macOS does) unless this is
     /// false.
     fn closes_outside(&self) -> bool {
@@ -475,7 +480,9 @@ impl<'a> Host<'a> {
         self.root
             .SetCenterPoint(Vector3::new(center.X.round(), center.Y.round(), 0.0))?;
         self.root.StartAnimation(h!("Opacity"), &fade)?;
-        self.root.StartAnimation(h!("Scale"), &grow)?;
+        if self.sheet.grows() {
+            self.root.StartAnimation(h!("Scale"), &grow)?;
+        }
         Ok(())
     }
 

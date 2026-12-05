@@ -103,6 +103,8 @@ function fixture(section = "menubar", config = {}, save = async () => {}, galler
           return galleryNative.setSlideshow?.(request, (value) => progress.onmessage(value)) ?? { ...request };
         }
         case "pick_clock_target": clockPicks.push({ ...args }); return galleryNative.clockTarget ?? null;
+        case "tray_icons": return galleryNative.trayIcons ?? [];
+        case "set_tray_shown": return;
         case "default_config": return { ...base, autoHide: false, smartHide: true };
         case "set_config": calls.push({ ...args.patch }); mascotPreviews.push(args.previewMascot ?? false); return save(args.patch);
         default: throw new Error(`Unexpected native call: ${command}`);

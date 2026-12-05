@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "Icônes de notification",
+  "trayOverflow": "Chevron des icônes masquées",
+  "trayOverflowHint": "Un chevron avant les éléments d'état ouvre les icônes que Windows masque. Alt-clic sur une icône la déplace entre la barre des menus et le chevron.",
+  "trayShowAll": "Toujours afficher toutes les icônes",
+  "trayShowAllHint": "L'icône de chaque app apparaît dans la barre des menus, même masquée.",
+  "trayIconsNone": "Aucune app n'a d'icône de notification pour l'instant.",
+  "trayShowInMenuBar": "Afficher dans la barre des menus"
 }

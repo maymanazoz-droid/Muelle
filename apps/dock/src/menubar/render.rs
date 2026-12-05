@@ -369,7 +369,12 @@ impl MenuBar {
                 Action::InputLanguage,
             ));
         }
-        for icon in look.tray.icons().iter().rev() {
+        let shown_hidden: &[crate::tray::Icon] = if look.widgets.tray_show_all {
+            look.tray.hidden()
+        } else {
+            &[]
+        };
+        for icon in look.tray.icons().iter().chain(shown_hidden).rev() {
             let side = px(16.0);
             items.push((
                 LabelBrush {
@@ -378,6 +383,16 @@ impl MenuBar {
                     height: side,
                 },
                 Action::TrayIcon(icon.id),
+            ));
+        }
+        // Muelle's chevron for the icons Windows hides, left of those shown.
+        if look.widgets.tray_overflow
+            && !look.widgets.tray_show_all
+            && !look.tray.hidden().is_empty()
+        {
+            items.push((
+                symbol(&[(glyph::TRAY_OVERFLOW, 1.0)])?,
+                Action::TrayOverflow,
             ));
         }
         // The notification area (antivirus, OneDrive, apps in the background)

@@ -167,6 +167,8 @@ pub(crate) mod glyph {
     pub const WIDGETS: char = '\u{F246}';
     /// The taskbar's "show hidden icons" arrow.
     pub const HIDDEN_ICONS: char = '\u{E70E}';
+    /// Muelle's own chevron for the hidden notification icons.
+    pub const TRAY_OVERFLOW: char = '\u{E96F}';
     pub const MICROPHONE: char = '\u{E720}';
     pub const CAMERA: char = '\u{E722}';
     pub const MOUSE: char = '\u{E962}';
@@ -192,6 +194,8 @@ pub(crate) enum Action {
     TaskView,
     Widgets,
     HiddenIcons,
+    /// Muelle's chevron: the hidden notification icons, in its popover.
+    TrayOverflow,
     TrayIcon(u64),
     InputLanguage,
     Microphone,
@@ -224,6 +228,10 @@ pub struct MenuBarWidgets {
     pub app_menus: bool,
     /// Task View, Widgets and the hidden-icons arrow.
     pub windows_buttons: bool,
+    /// Muelle's chevron for the hidden notification icons.
+    pub tray_overflow: bool,
+    /// The hidden notification icons show in the bar too.
+    pub tray_show_all: bool,
     /// Battery, network and Control Center open Muelle's panels.
     pub own_panels: bool,
     /// The clock opens the calendar panel.
@@ -245,6 +253,8 @@ impl Default for MenuBarWidgets {
             logo: true,
             app_menus: true,
             windows_buttons: false,
+            tray_overflow: true,
+            tray_show_all: false,
             own_panels: true,
             calendar: true,
             spotlight: true,

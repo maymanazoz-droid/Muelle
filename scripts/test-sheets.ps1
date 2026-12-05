@@ -7,6 +7,7 @@
 #   must start moving within 20 ms.
 # - Launchpad's menu: a right-click on an app opens its menu without
 #   closing Launchpad; Esc closes the menu, then Launchpad.
+# - the hidden icons popover: 50 openings give back what they took.
 # - Launchpad to the Dock: an app dragged out of Launchpad and dropped on
 #   the dock is pinned.
 # - shell dialogs: a question owned by the desktop, as Windows' Empty
@@ -216,6 +217,36 @@ if ($env:GITHUB_STEP_SUMMARY) {
 if ($after.PrivateMB -gt $first.PrivateMB + 3) { $failures += "private bytes grew $($first.PrivateMB) -> $($after.PrivateMB) MB" }
 if ($after.Handles -gt $first.Handles + 30) { $failures += "handles grew $($first.Handles) -> $($after.Handles)" }
 if ($after.Threads -gt $first.Threads + 2) { $failures += "threads grew $($first.Threads) -> $($after.Threads)" }
+
+# The menu bar's hidden icons popover: opened and closed 50 times, it
+# must give back what it took.
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+function Open-TrayOverflow {
+    & $Exe --open tray-overflow
+    Start-Sleep -Milliseconds 700
+}
+Open-TrayOverflow
+Close-Sheet
+if (-not (Find-Line 'bandeja: desbordamiento con')) { $failures += 'the hidden icons popover did not open' }
+$trayFirst = Measure-Dock
+for ($i = 0; $i -lt 50; $i++) {
+    Open-TrayOverflow
+    Close-Sheet
+}
+Start-Sleep -Seconds 5
+$trayAfter = Measure-Dock
+$trayRows = @(
+    '| Moment | Private bytes | Handles | Threads |',
+    '| --- | --- | --- | --- |',
+    "| After the first popover | $($trayFirst.PrivateMB) MB | $($trayFirst.Handles) | $($trayFirst.Threads) |",
+    "| After 50 more | $($trayAfter.PrivateMB) MB | $($trayAfter.Handles) | $($trayAfter.Threads) |"
+)
+$trayRows | Write-Host
+if ($env:GITHUB_STEP_SUMMARY) {
+    @('### Hidden icons popover opened and closed', '') + $trayRows + @('') | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+}
+if ($trayAfter.PrivateMB -gt $trayFirst.PrivateMB + 2) { $failures += "the popover grew private bytes $($trayFirst.PrivateMB) -> $($trayAfter.PrivateMB) MB" }
+if ($trayAfter.Handles -gt $trayFirst.Handles + 20) { $failures += "the popover grew handles $($trayFirst.Handles) -> $($trayAfter.Handles)" }
 
 # Launchpad's menu: a right-click on an app opens its menu and leaves
 # Launchpad open; Esc closes the menu, a second Esc Launchpad.

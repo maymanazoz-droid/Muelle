@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "सूचना आइकन",
+  "trayOverflow": "छिपे आइकन का तीर",
+  "trayOverflowHint": "स्थिति आइटम से पहले एक तीर Windows द्वारा छिपाए गए आइकन खोलता है। Alt-क्लिक से आइकन मेनू बार और तीर के बीच जाता है।",
+  "trayShowAll": "हमेशा सभी आइकन दिखाएँ",
+  "trayShowAllHint": "हर ऐप का आइकन मेनू बार में दिखता है, छिपे हुए भी।",
+  "trayIconsNone": "अभी किसी ऐप का सूचना आइकन नहीं है।",
+  "trayShowInMenuBar": "मेनू बार में दिखाएँ"
 }

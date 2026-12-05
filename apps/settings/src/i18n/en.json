@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "Notification icons",
+  "trayOverflow": "Hidden icons chevron",
+  "trayOverflowHint": "A chevron before the status items opens the icons Windows hides. Alt-click an icon to move it between the menu bar and the chevron.",
+  "trayShowAll": "Always show all icons",
+  "trayShowAllHint": "Every app's icon shows in the menu bar, hidden ones too.",
+  "trayIconsNone": "No app has a notification icon right now.",
+  "trayShowInMenuBar": "Show in menu bar"
 }

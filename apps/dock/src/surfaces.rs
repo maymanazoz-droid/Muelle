@@ -18,6 +18,7 @@ use crate::{
     sheet::{self, Placement, Sheet},
     spotlight::Spotlight,
     switcher::Switcher,
+    tray_overflow::TrayOverflow,
 };
 
 /// A surface to open as soon as the current one has closed: a Control
@@ -56,6 +57,8 @@ pub enum Surface {
     /// "Are you sure you want to permanently erase the items in the
     /// Trash?"
     EmptyTrash,
+    /// The hidden notification icons, under the menu bar's chevron.
+    TrayOverflow(POINT),
 }
 
 /// Posted to the dock's window by `muelle.exe --open <name>`: open the
@@ -63,11 +66,12 @@ pub enum Surface {
 pub const OPEN: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 71;
 
 /// The surfaces `--open` knows, by name and code.
-const NAMED: [(&str, usize); 4] = [
+const NAMED: [(&str, usize); 5] = [
     ("launchpad", 1),
     ("spotlight", 2),
     ("control-center", 3),
     ("empty-trash", 4),
+    ("tray-overflow", 5),
 ];
 
 /// The code of a surface's name, for `--open`.
@@ -87,6 +91,7 @@ pub fn from_code(code: usize) -> Option<Surface> {
         2 => Some(Surface::Spotlight),
         3 => Some(Surface::ControlCenter(cursor())),
         4 => Some(Surface::EmptyTrash),
+        5 => Some(Surface::TrayOverflow(cursor())),
         _ => None,
     }
 }
@@ -192,6 +197,9 @@ fn open(
         Surface::Calendar(_) => Box::new(CalendarPanel::new()),
         Surface::Monitor(_) => Box::new(MonitorPanel::new()),
         Surface::Desktops(_) => Box::new(DesktopsPanel::new()),
+        Surface::TrayOverflow(_) => Box::new(TrayOverflow::new(
+            &crate::app::tray_snapshot().unwrap_or_default(),
+        )),
     };
     let anchor = match surface {
         Surface::ControlCenter(point)
@@ -199,7 +207,8 @@ fn open(
         | Surface::Network(point)
         | Surface::Calendar(point)
         | Surface::Monitor(point)
-        | Surface::Desktops(point) => point,
+        | Surface::Desktops(point)
+        | Surface::TrayOverflow(point) => point,
         Surface::Launchpad
         | Surface::Spotlight
         | Surface::Switcher(_)

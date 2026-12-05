@@ -362,6 +362,7 @@ input:focus-visible {
 }
 
 .row-icon { display: flex; flex: none; color: var(--text-dim); }
+.tray-icon { width: 16px; height: 16px; object-fit: contain; }
 .row:has(> .row-icon) { column-gap: 10px; }
 .row-text { flex: 1; }
 .row-stacked { flex-wrap: wrap; gap: 10px; }

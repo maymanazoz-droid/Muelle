@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "Значки уведомлений",
+  "trayOverflow": "Стрелка скрытых значков",
+  "trayOverflowHint": "Стрелка перед значками состояния открывает значки, которые скрывает Windows. Alt+щелчок перемещает значок между строкой меню и стрелкой.",
+  "trayShowAll": "Всегда показывать все значки",
+  "trayShowAllHint": "Значок каждого приложения виден в строке меню, даже скрытый.",
+  "trayIconsNone": "Сейчас ни у одного приложения нет значка уведомлений.",
+  "trayShowInMenuBar": "Показывать в строке меню"
 }

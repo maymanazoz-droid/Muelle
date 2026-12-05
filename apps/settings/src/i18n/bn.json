@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "Genie effect",
   "minimizeEffectScale": "Scale effect",
   "iconSpacing": "Icon spacing",
-  "dockPadding": "Dock padding"
+  "dockPadding": "Dock padding",
+  "trayIcons": "বিজ্ঞপ্তি আইকন",
+  "trayOverflow": "লুকানো আইকনের তীর",
+  "trayOverflowHint": "স্ট্যাটাস আইটেমের আগে একটি তীর Windows-এর লুকানো আইকনগুলো খোলে। Alt-ক্লিকে আইকন মেনু বার ও তীরের মধ্যে সরে।",
+  "trayShowAll": "সব আইকন সবসময় দেখান",
+  "trayShowAllHint": "প্রতিটি অ্যাপের আইকন মেনু বারে দেখা যায়, লুকানোগুলোও।",
+  "trayIconsNone": "এখন কোনো অ্যাপের বিজ্ঞপ্তি আইকন নেই।",
+  "trayShowInMenuBar": "মেনু বারে দেখান"
 }

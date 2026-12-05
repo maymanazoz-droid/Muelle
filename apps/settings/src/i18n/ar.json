@@ -316,5 +316,12 @@
   "minimizeEffectGenie": "تأثير الجني",
   "minimizeEffectScale": "تأثير التحجيم",
   "iconSpacing": "المسافة بين الأيقونات",
-  "dockPadding": "الهامش الداخلي للـ Dock"
+  "dockPadding": "الهامش الداخلي للـ Dock",
+  "trayIcons": "أيقونات الإشعارات",
+  "trayOverflow": "سهم الأيقونات المخفية",
+  "trayOverflowHint": "سهم قبل عناصر الحالة يفتح الأيقونات التي يخفيها Windows. اضغط Alt مع النقر لنقل الأيقونة بين شريط القوائم والسهم.",
+  "trayShowAll": "إظهار كل الأيقونات دائمًا",
+  "trayShowAllHint": "تظهر أيقونة كل تطبيق في شريط القوائم، حتى المخفية.",
+  "trayIconsNone": "لا يوجد تطبيق له أيقونة إشعارات الآن.",
+  "trayShowInMenuBar": "إظهار في شريط القوائم"
 }

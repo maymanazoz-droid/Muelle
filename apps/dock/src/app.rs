@@ -884,6 +884,36 @@ pub(crate) fn is_pinned(id: &str) -> bool {
     })
 }
 
+/// The menu bar's notification icons, for the overflow popover.
+pub(crate) fn tray_snapshot() -> Option<crate::tray::Snapshot> {
+    APP.with(|cell| {
+        cell.try_borrow().ok().and_then(|app| {
+            app.as_ref()
+                .and_then(|app| app.menubar.as_ref().map(MenuBar::tray_snapshot))
+        })
+    })
+}
+
+/// A hidden icon's click (`context`: its menu), from the overflow.
+pub(crate) fn tray_invoke(id: u64, context: bool) {
+    with_app("bandeja", |app| {
+        if let Some(bar) = &app.menubar {
+            bar.tray_invoke(id, context);
+        }
+        Ok(())
+    });
+}
+
+/// Shows a notification icon in the menu bar, or moves it to the overflow.
+pub(crate) fn tray_promote(id: u64, promoted: bool) {
+    with_app("bandeja", |app| {
+        if let Some(bar) = &app.menubar {
+            bar.tray_promote(id, promoted);
+        }
+        Ok(())
+    });
+}
+
 /// Keep in Dock or Remove from Dock, from Launchpad once it has closed.
 pub(crate) fn toggle_pin(id: String) {
     with_app_then("fijar en el dock", |app| app.toggle_pin(id));

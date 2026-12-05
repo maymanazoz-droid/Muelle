@@ -54,6 +54,7 @@ mod switcher;
 mod thumbnails;
 mod tokens;
 mod tray;
+mod tray_overflow;
 mod usage;
 mod weather;
 

@@ -165,6 +165,10 @@ export interface Config {
   menuBarAppMenus?: boolean;
   /** Task View, Widgets and the hidden-icons arrow in the menu bar. */
   menuBarWindowsButtons?: boolean;
+  /** Muelle's chevron for the notification icons Windows hides. */
+  menuBarTrayOverflow?: boolean;
+  /** Every notification icon shows in the menu bar, hidden ones too. */
+  menuBarTrayShowAll?: boolean;
   /** Muelle's own panels instead of the Windows flyouts. */
   controlCenter?: boolean;
   clockCalendar?: boolean;
@@ -251,6 +255,20 @@ export interface DockPerformance {
   memoryBytes: number;
   cpuPercent: number;
 }
+/** An app's notification icon, as Settings lists it. */
+export interface TrayIcon {
+  /** Windows' id, as text. */
+  id: string;
+  name: string;
+  /** Shows in the menu bar (Windows' own "show on taskbar"). */
+  shown: boolean;
+  /** A PNG data URI. */
+  icon: string | null;
+}
+/** The apps whose notification icons are there now. */
+export const trayIcons = () => invoke<TrayIcon[]>("tray_icons");
+export const setTrayShown = (id: string, shown: boolean) =>
+  invoke<void>("set_tray_shown", { id, shown });
 /** Measures the dock for a second. */
 export const dockPerformance = () => invoke<DockPerformance>("dock_performance");
 export const locateWeather = (language: string) =>
