@@ -38,8 +38,21 @@ pub fn score(query: &str, name: &str) -> Option<u32> {
     if let Some(at) = name.find(&query) {
         return Some(4_000 - (at as u32).min(1_000) + brevity / 2);
     }
-    subsequence(&query, &name).map(|gaps| 1_000_u32.saturating_sub(gaps * 10) + brevity / 4)
+    // Letters scattered through a name are a weak match: only for a longer
+    // query, starting a word, with few letters skipped. "chr" finds Chrome,
+    // not Character Map, Task Scheduler or ArtCraft Launcher.
+    let length = query.chars().count() as u32;
+    let first = query.chars().next()?;
+    if length < MIN_SCATTERED || !words.iter().any(|word| word.starts_with(first)) {
+        return None;
+    }
+    subsequence(&query, &name)
+        .filter(|&gaps| gaps <= length)
+        .map(|gaps| 1_000_u32.saturating_sub(gaps * 10) + brevity / 4)
 }
+
+/// The shortest query that may match letters scattered through a name.
+const MIN_SCATTERED: u32 = 4;
 
 /// The letters of `query` in order within `name`: the number of skipped
 /// characters, or `None`.
@@ -109,6 +122,25 @@ mod tests {
         assert!(score("edge", "Microsoft Edge") > score("vsc", "Visual Studio Code"));
         assert!(score("vsc", "Visual Studio Code") > score("soft", "Microsoft Edge"));
         assert!(score("soft", "Microsoft Edge") > score("mse", "Microsoft Edge"));
+    }
+
+    #[test]
+    fn a_short_query_matches_name_and_word_starts_not_scattered_letters() {
+        let apps = [
+            "Character Map",
+            "Task Scheduler",
+            "ArtCraft Launcher",
+            "Google Chrome",
+            "Chrome",
+        ];
+        assert_eq!(rank(apps, "chr", 10), vec![4, 3]);
+    }
+
+    #[test]
+    fn a_longer_query_still_forgives_a_few_skipped_letters() {
+        assert!(score("ntpd", "Notepad").is_some());
+        assert_eq!(score("ntpd", "Microsoft Edge"), None);
+        assert_eq!(score("crmp", "Character Map"), None);
     }
 
     #[test]
