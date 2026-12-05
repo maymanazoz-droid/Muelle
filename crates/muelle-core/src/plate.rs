@@ -50,6 +50,51 @@ pub fn needs_plate(width: u32, height: u32, bgra: &[u8]) -> bool {
 /// icon is drawn this size, so the grid reads as one row of equal tiles.
 pub const TILE: f32 = 0.84;
 
+/// The share of the icon's square a free-standing shape takes (a circle, a
+/// sheet with a badge, as Office, Firefox and Docker draw theirs): a shape
+/// reaching the edges of a tile's box looks bigger than a plate, whose
+/// rounded corners and light edge read smaller, so it is drawn a little
+/// smaller to match.
+pub const SHAPE: f32 = 0.78;
+
+/// The painted part of an icon: left, top, right and bottom, in pixels
+/// (right and bottom exclusive). `None` for an empty icon.
+#[must_use]
+pub fn bounds(width: u32, height: u32, bgra: &[u8]) -> Option<(u32, u32, u32, u32)> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || bgra.len() < w * h * 4 {
+        return None;
+    }
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0usize, 0usize);
+    for y in 0..h {
+        for x in 0..w {
+            if bgra[(y * w + x) * 4 + 3] > OPAQUE {
+                left = left.min(x);
+                right = right.max(x);
+                top = top.min(y);
+                bottom = bottom.max(y);
+            }
+        }
+    }
+    (left <= right).then(|| (left as u32, top as u32, right as u32 + 1, bottom as u32 + 1))
+}
+
+/// Whether an icon that needs no plate is itself a full tile (a square or
+/// rounded square that fills its box), which is cut to the plates' box; any
+/// other shape keeps its outline and is drawn at [`SHAPE`].
+#[must_use]
+pub fn is_tile(width: u32, height: u32, bgra: &[u8]) -> bool {
+    let area = (width as usize * height as usize).max(1) as f32;
+    let covered = bgra
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[3] > OPAQUE)
+        .count() as f32;
+    // A rounded square covers about 90% of its box, a circle 78%.
+    covered / area >= 0.86
+}
+
 /// Whether the icon is mostly light (a white glyph, as Store apps give for
 /// dark taskbars), so a light plate would hide it: the alpha-weighted mean
 /// luminance of its pixels (premultiplied BGRA) is high.
@@ -72,6 +117,41 @@ pub fn is_light(bgra: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    fn disc(side: u32) -> Vec<u8> {
+        let centre = side as f32 / 2.0;
+        (0..side * side)
+            .flat_map(|i| {
+                let (x, y) = ((i % side) as f32 + 0.5, (i / side) as f32 + 0.5);
+                let inside = (x - centre).powi(2) + (y - centre).powi(2) <= centre * centre;
+                if inside {
+                    [40, 40, 200, 255]
+                } else {
+                    [0, 0, 0, 0]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_circle_is_a_shape_and_a_full_square_a_tile() {
+        let circle = disc(64);
+        assert!(!needs_plate(64, 64, &circle));
+        assert!(!is_tile(64, 64, &circle));
+        let square = vec![255u8; 64 * 64 * 4];
+        assert!(is_tile(64, 64, &square));
+        const { assert!(SHAPE < TILE) };
+    }
+
+    #[test]
+    fn bounds_finds_the_painted_part() {
+        let mut image = vec![0u8; 8 * 8 * 4];
+        for (x, y) in [(2, 3), (5, 6)] {
+            image[(y * 8 + x) * 4 + 3] = 255;
+        }
+        assert_eq!(bounds(8, 8, &image), Some((2, 3, 6, 7)));
+        assert_eq!(bounds(8, 8, &[0u8; 256]), None);
+    }
+
     use super::*;
 
     #[test]

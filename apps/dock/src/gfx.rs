@@ -378,9 +378,52 @@ impl Gfx {
             self.icon_brush(icon, side)
         } else if muelle_core::plate::needs_plate(icon.width, icon.height, &icon.bgra) {
             self.plated_icon_brush(icon, side, light)
-        } else {
+        } else if muelle_core::plate::is_tile(icon.width, icon.height, &icon.bgra) {
             self.tile_icon_brush(icon, side)
+        } else {
+            self.shape_icon_brush(icon, side)
         }
+    }
+
+    /// An icon that is a shape of its own (a circle, a sheet with a badge):
+    /// its painted part, centred at the plates' optical size.
+    pub fn shape_icon_brush(&self, icon: &IconImage, side: u32) -> Result<CompositionSurfaceBrush> {
+        let Some((left, top, right, bottom)) =
+            muelle_core::plate::bounds(icon.width, icon.height, &icon.bgra)
+        else {
+            return self.icon_brush(icon, side);
+        };
+        let size = side as f32;
+        let (width, height) = ((right - left) as f32, (bottom - top) as f32);
+        let fit = size * muelle_core::plate::SHAPE / width.max(height).max(1.0);
+        let (w, h) = (width * fit, height * fit);
+        let dest = D2D_RECT_F {
+            left: ((size - w) / 2.0).round(),
+            top: ((size - h) / 2.0).round(),
+            right: ((size - w) / 2.0).round() + w,
+            bottom: ((size - h) / 2.0).round() + h,
+        };
+        let source = D2D_RECT_F {
+            left: left as f32,
+            top: top as f32,
+            right: right as f32,
+            bottom: bottom as f32,
+        };
+        self.draw(side, side, |dc| {
+            let bitmap = icon_bitmap(dc, icon)?;
+            // SAFETY: The bitmap belongs to this device context.
+            unsafe {
+                dc.DrawBitmap(
+                    &bitmap,
+                    Some(&dest),
+                    1.0,
+                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    Some(&source),
+                    None,
+                );
+            }
+            Ok(())
+        })
     }
 
     /// An icon that is already a tile, cut to the plates' rounded box.
