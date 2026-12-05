@@ -28,6 +28,14 @@ use super::{
     shorten, window_of, with_app, with_app_then,
 };
 
+/// `Config::warn_before_emptying_trash`, read when Empty Trash is chosen.
+fn warn_before_emptying_trash() -> bool {
+    muelle_config::load(&muelle_config::default_path())
+        .ok()
+        .flatten()
+        .is_none_or(|config| config.warn_before_emptying_trash)
+}
+
 pub(super) fn run_outside(outside: Outside) {
     let submit = |action| {
         let result = shell_work::dispatch(action);
@@ -72,7 +80,13 @@ pub(super) fn run_outside(outside: Outside) {
             folder,
             copy,
         }),
-        Outside::EmptyBin => submit(ShellAction::EmptyBin),
+        Outside::EmptyBin => {
+            if warn_before_emptying_trash() {
+                crate::surfaces::show(crate::surfaces::Surface::EmptyTrash);
+            } else {
+                submit(ShellAction::EmptyBin);
+            }
+        }
         Outside::QuitDock => request_quit(),
         Outside::OpenAsAdmin(id) => submit(ShellAction::OpenAsAdmin { id }),
         Outside::ShowDesktop => launcher::show_desktop(),

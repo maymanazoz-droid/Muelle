@@ -565,7 +565,13 @@ fn fullscreen_owner_chain(mut hwnd: HWND, screen: RECT) -> bool {
             let Ok(owner) = GetWindow(hwnd, GW_OWNER) else {
                 break;
             };
-            if owner.is_invalid() {
+            // A dialog shown without an owner (Empty Recycle Bin, a file
+            // operation's questions) is parented to the desktop, which
+            // fills the screen: the dock and the bar hid behind every one.
+            if owner.is_invalid()
+                || is_desktop(owner)
+                || owner == windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow()
+            {
                 break;
             }
             hwnd = owner;

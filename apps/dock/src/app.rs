@@ -869,6 +869,15 @@ fn place(hwnd: HWND, zone: &RECT, visible: bool) -> Result<()> {
 
 /// The graphics device and the dock's main window, for a surface opened
 /// outside the app borrow (Launchpad, Control Center, Spotlight).
+/// Empties the recycle bin in a shell worker, without Windows' question:
+/// the Empty Trash sheet asked it, or the user chose not to be asked.
+pub(crate) fn empty_trash_now() {
+    if let Err(error) = crate::shell_work::dispatch(crate::shell_work::Action::EmptyBin) {
+        eprintln!("muelle: operación no iniciada: {error:#}");
+        crate::shell_work::notify_not_started();
+    }
+}
+
 pub(crate) fn surface_host() -> Option<(Gfx, HWND)> {
     APP.with(|cell| {
         let app = cell.try_borrow().ok()?;

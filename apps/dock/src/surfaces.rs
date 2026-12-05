@@ -10,6 +10,7 @@ use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
 use crate::{
     appearance,
     desktops_panel::DesktopsPanel,
+    empty_trash::EmptyTrash,
     launchpad::Launchpad,
     monitor_panel::MonitorPanel,
     panels::{BatteryPanel, CalendarPanel, ControlCenter, NetworkPanel},
@@ -52,6 +53,9 @@ pub enum Surface {
     Switcher(bool),
     /// Quick Look of what is selected in this Explorer window.
     QuickLook(isize),
+    /// "Are you sure you want to permanently erase the items in the
+    /// Trash?"
+    EmptyTrash,
 }
 
 /// Posted to the dock's window by `muelle.exe --open <name>`: open the
@@ -59,7 +63,12 @@ pub enum Surface {
 pub const OPEN: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 71;
 
 /// The surfaces `--open` knows, by name and code.
-const NAMED: [(&str, usize); 3] = [("launchpad", 1), ("spotlight", 2), ("control-center", 3)];
+const NAMED: [(&str, usize); 4] = [
+    ("launchpad", 1),
+    ("spotlight", 2),
+    ("control-center", 3),
+    ("empty-trash", 4),
+];
 
 /// The code of a surface's name, for `--open`.
 #[must_use]
@@ -77,6 +86,7 @@ pub fn from_code(code: usize) -> Option<Surface> {
         1 => Some(Surface::Launchpad),
         2 => Some(Surface::Spotlight),
         3 => Some(Surface::ControlCenter(cursor())),
+        4 => Some(Surface::EmptyTrash),
         _ => None,
     }
 }
@@ -162,6 +172,18 @@ fn open(
             };
             return sheet::run(gfx, owner, &mut quick_look, placement, look);
         }
+        Surface::EmptyTrash => {
+            let mut question = EmptyTrash::new(muelle_shell::recycle_bin::item_count());
+            let placement = Placement::Centered {
+                anchor: cursor(),
+                top: 0.3,
+            };
+            sheet::run(gfx, owner, &mut question, placement, look)?;
+            if question.confirmed() {
+                crate::app::empty_trash_now();
+            }
+            return Ok(());
+        }
         Surface::ControlCenter(anchor) => Box::new(ControlCenter::new(anchor)),
         Surface::Battery(_) => Box::new(BatteryPanel::new()),
         Surface::Network(_) => Box::new(NetworkPanel::new()),
@@ -176,9 +198,11 @@ fn open(
         | Surface::Calendar(point)
         | Surface::Monitor(point)
         | Surface::Desktops(point) => point,
-        Surface::Launchpad | Surface::Spotlight | Surface::Switcher(_) | Surface::QuickLook(_) => {
-            cursor()
-        }
+        Surface::Launchpad
+        | Surface::Spotlight
+        | Surface::Switcher(_)
+        | Surface::QuickLook(_)
+        | Surface::EmptyTrash => cursor(),
     };
     sheet::run(gfx, owner, panel.as_mut(), Placement::Below(anchor), look)
 }

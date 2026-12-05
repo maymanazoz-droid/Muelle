@@ -5,6 +5,9 @@
 #   to its log when MUELLE_TRACE_SHEETS is set; both must arrive.
 # - paging: the arrow keys turn Launchpad's pages; a page already drawn
 #   must start moving within 20 ms.
+# - shell dialogs: a question owned by the desktop, as Windows' Empty
+#   Recycle Bin question is, and the Empty Trash sheet must not hide the
+#   dock.
 # - leaks: Launchpad and Spotlight are opened and closed 30 times each;
 #   afterwards private bytes must be within 3 MB of what they were after
 #   the first opening, handles within 30 and threads within 2.
@@ -167,6 +170,57 @@ if ($env:GITHUB_STEP_SUMMARY) {
 if ($after.PrivateMB -gt $first.PrivateMB + 3) { $failures += "private bytes grew $($first.PrivateMB) -> $($after.PrivateMB) MB" }
 if ($after.Handles -gt $first.Handles + 30) { $failures += "handles grew $($first.Handles) -> $($after.Handles)" }
 if ($after.Threads -gt $first.Threads + 2) { $failures += "threads grew $($first.Threads) -> $($after.Threads)" }
+
+# Shell dialogs. Windows shows Empty Recycle Bin's question, and a file
+# operation's, without an owner, so it hangs off the desktop window, which
+# fills the screen; the dock took that for a full-screen app and hid. A
+# question owned by the desktop must leave the dock where it is, and so
+# must the Empty Trash sheet that replaces Windows' question.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class Desktop {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr FindWindow(string className, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+}
+'@
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+$question = [powershell]::Create()
+[void]$question.AddScript({
+    $desktop = [Desktop]::FindWindow('Progman', $null)
+    [Desktop]::MessageBox($desktop, 'Permanently erase the items?', 'Muelle shell dialog test', 1)
+})
+$asked = $question.BeginInvoke()
+Start-Sleep -Seconds 2
+$dialog = [Desktop]::FindWindow('#32770', 'Muelle shell dialog test')
+# Alt lets this process bring its own dialog to the front.
+[Keys]::Tap(0x12)
+[void][Desktop]::SetForegroundWindow($dialog)
+Start-Sleep -Seconds 4
+$front = [Desktop]::GetForegroundWindow() -eq $dialog
+Write-Host "desktop-owned question in front: $front"
+if ($dialog -ne [IntPtr]::Zero) {
+    [void][Desktop]::SetForegroundWindow($dialog)
+    [Keys]::Tap(0x1B)
+}
+[void]$question.EndInvoke($asked)
+$question.Dispose()
+if (-not $front) { Write-Host '::warning::the desktop-owned question never came to the front' }
+if (Find-Line 'se oculta por pantalla completa') { $failures += 'the dock hid for a desktop-owned dialog' }
+
+Remove-Item -Force -ErrorAction SilentlyContinue $log
+& $Exe --open empty-trash
+Start-Sleep -Seconds 3
+if (Find-Line 'se oculta por pantalla completa') { $failures += 'the dock hid for the Empty Trash sheet' }
+# Esc is Cancel: nothing is erased.
+Close-Sheet
 
 $process.Refresh()
 $alive = -not $process.HasExited

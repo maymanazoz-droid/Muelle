@@ -22,6 +22,7 @@ mod desktops_panel;
 mod drop;
 mod dynamic_wallpaper;
 mod edge_watch;
+mod empty_trash;
 mod flight;
 mod folder_menu;
 mod gfx;
