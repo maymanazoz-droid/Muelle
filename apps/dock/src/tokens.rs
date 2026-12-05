@@ -87,8 +87,10 @@ pub mod font {
 /// Durations in milliseconds, for panels and menus appearing: a fade with
 /// a scale from 0.96, eased out, as macOS does.
 pub mod motion {
-    pub const PANEL_IN_MS: i64 = 180;
-    pub const PANEL_START_SCALE: f32 = 0.96;
+    #[allow(unused_imports)]
+    pub use muelle_core::motion::{
+        EASE, OPEN_MS as PANEL_IN_MS, PAGE_MS, SCALE_DONE, START_SCALE as PANEL_START_SCALE,
+    };
 }
 
 pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {

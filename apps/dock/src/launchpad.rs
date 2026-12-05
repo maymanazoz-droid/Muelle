@@ -279,7 +279,7 @@ impl Sheet for Launchpad {
         if self.turned != 0 && muelle_shell::system::animations_enabled() {
             let slide = c.CreateVector3KeyFrameAnimation()?;
             slide.SetDuration(TimeSpan {
-                Duration: 220 * 10_000,
+                Duration: tokens::motion::PAGE_MS * 10_000,
             })?;
             slide.InsertKeyFrame(
                 0.0,
@@ -288,10 +288,7 @@ impl Sheet for Launchpad {
             slide.InsertKeyFrameWithEasingFunction(
                 1.0,
                 Vector3::new(0.0, 0.0, 0.0),
-                &c.CreateCubicBezierEasingFunction(
-                    Vector2::new(0.16, 1.0),
-                    Vector2::new(0.3, 1.0),
-                )?,
+                &sheet::ease(c)?,
             )?;
             page.StartAnimation(h!("Offset"), &slide)?;
             let fade = c.CreateScalarKeyFrameAnimation()?;

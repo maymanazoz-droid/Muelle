@@ -406,15 +406,15 @@ impl<'a> Host<'a> {
         Ok(())
     }
 
-    /// Fades in and grows from 0.96 around `center`, eased out.
+    /// Fades in and grows from a little under its size around `center`,
+    /// eased out; the growth ends early and holds at exactly 1, so the
+    /// opening ends at rest on whole pixels (see `muelle_core::motion`).
     fn appear(&self, center: Vector2) -> Result<()> {
         if !muelle_shell::system::animations_enabled() {
             return Ok(());
         }
         let c = &self.cx.gfx.compositor;
-        let ease: CompositionEasingFunction = c
-            .CreateCubicBezierEasingFunction(Vector2::new(0.16, 1.0), Vector2::new(0.3, 1.0))?
-            .cast()?;
+        let ease: CompositionEasingFunction = ease(c)?.cast()?;
         let duration = TimeSpan {
             Duration: tokens::motion::PANEL_IN_MS * 10_000,
         };
@@ -426,9 +426,14 @@ impl<'a> Host<'a> {
         let grow = c.CreateVector3KeyFrameAnimation()?;
         grow.SetDuration(duration)?;
         grow.InsertKeyFrame(0.0, Vector3::new(start, start, 1.0))?;
-        grow.InsertKeyFrameWithEasingFunction(1.0, Vector3::new(1.0, 1.0, 1.0), &ease)?;
+        grow.InsertKeyFrameWithEasingFunction(
+            tokens::motion::SCALE_DONE,
+            Vector3::new(1.0, 1.0, 1.0),
+            &ease,
+        )?;
+        grow.InsertKeyFrame(1.0, Vector3::new(1.0, 1.0, 1.0))?;
         self.root
-            .SetCenterPoint(Vector3::new(center.X, center.Y, 0.0))?;
+            .SetCenterPoint(Vector3::new(center.X.round(), center.Y.round(), 0.0))?;
         self.root.StartAnimation(h!("Opacity"), &fade)?;
         self.root.StartAnimation(h!("Scale"), &grow)?;
         Ok(())
@@ -552,6 +557,14 @@ impl<'a> Host<'a> {
             }
         }
     }
+}
+
+/// The opening's ease-out curve, shared by every surface.
+pub fn ease(
+    c: &windows::UI::Composition::Compositor,
+) -> Result<windows::UI::Composition::CubicBezierEasingFunction> {
+    let [x1, y1, x2, y2] = tokens::motion::EASE;
+    Ok(c.CreateCubicBezierEasingFunction(Vector2::new(x1, y1), Vector2::new(x2, y2))?)
 }
 
 /// For the typing test on the Windows runner only: what is typed is the
