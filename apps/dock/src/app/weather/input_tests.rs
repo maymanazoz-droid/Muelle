@@ -85,7 +85,7 @@ fn mount(app: &mut App, edge: DockEdge) -> Result<(POINT, POINT)> {
             auto_hide: app.config.auto_hide,
             smart_hide: app.config.smart_hide,
             icon_size: 48,
-            density: app.config.dock_density,
+            spacing: app.config.dock_spacing(),
             max_scale: 1.6,
             indicators: false,
             weather: true,

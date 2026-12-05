@@ -191,7 +191,7 @@ impl App {
             auto_hide: self.config.auto_hide,
             smart_hide: self.config.smart_hide,
             icon_size: self.config.icon_size,
-            density: self.config.dock_density,
+            spacing: self.config.dock_spacing(),
             max_scale: self.config.max_scale(),
             indicators: self.config.show_indicators,
             weather: self.config.weather,
@@ -223,7 +223,7 @@ impl App {
 
         let scale = monitor.scale;
         let max_scale = key.max_scale;
-        let (gap, padding) = key.density.spacing();
+        let (gap, padding) = key.spacing;
         let mut metrics = Metrics {
             icon: key.icon_size as f32,
             gap,

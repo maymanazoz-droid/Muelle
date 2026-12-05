@@ -18,6 +18,8 @@ import {
   type WindowsPreferences,
   ICON_SIZE,
   DOCK_EDGE_GAP,
+  DOCK_SPACING,
+  DENSITY_SPACING,
   MAX_MAGNIFIED_SIZE,
   checkUpdate,
   defaultConfig,
@@ -520,8 +522,27 @@ export function App() {
                     { value: "normal", label: t.dockDensityNormal, preview: <DockDensityPreview density="normal" /> },
                     { value: "spacious", label: t.dockDensitySpacious, preview: <DockDensityPreview density="spacious" /> },
                   ]}
-                  onChange={(dockDensity) => update({ dockDensity })}
+                  // A preset sets the two sliders below.
+                  onChange={(dockDensity) => update({ dockDensity, iconSpacing: DENSITY_SPACING[dockDensity][0], dockPadding: DENSITY_SPACING[dockDensity][1] })}
                 />
+                <Row label={t.iconSpacing}>
+                  <Slider
+                    label={t.iconSpacing}
+                    value={config.iconSpacing ?? DENSITY_SPACING[config.dockDensity ?? "normal"][0]}
+                    min={DOCK_SPACING.min}
+                    max={DOCK_SPACING.max}
+                    onChange={(iconSpacing) => update({ iconSpacing })}
+                  />
+                </Row>
+                <Row label={t.dockPadding}>
+                  <Slider
+                    label={t.dockPadding}
+                    value={config.dockPadding ?? DENSITY_SPACING[config.dockDensity ?? "normal"][1]}
+                    min={DOCK_SPACING.min}
+                    max={DOCK_SPACING.max}
+                    onChange={(dockPadding) => update({ dockPadding })}
+                  />
+                </Row>
                 <Row icon={<SettingIcon name="magnification" />} label={t.magnification} hint={t.magnificationHint}>
                   <Toggle
                     label={t.magnification}

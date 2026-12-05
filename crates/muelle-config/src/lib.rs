@@ -68,7 +68,14 @@ pub struct Config {
     pub dock_monitor: Option<String>,
     /// Distance from the chosen screen edge, in logical pixels.
     pub dock_edge_gap: u32,
+    /// A preset for the two below; choosing one in Settings sets them.
     pub dock_density: DockDensity,
+    /// Space between dock icons, logical pixels (0-24); `None` follows
+    /// `dock_density` (12 at Normal).
+    pub icon_spacing: Option<u32>,
+    /// Space between the icons and the dock's edge, logical pixels (0-24);
+    /// `None` follows `dock_density` (9 at Normal).
+    pub dock_padding: Option<u32>,
     pub dock_auto_hide_speed: DockAutoHideSpeed,
     pub show_start: bool,
     pub show_trash: bool,
@@ -411,6 +418,8 @@ pub enum Appearance {
 
 pub const ICON_SIZE_RANGE: (u32, u32) = (24, 96);
 pub const DOCK_EDGE_GAP_RANGE: (u32, u32) = (0, 32);
+/// The largest icon spacing or dock padding, logical pixels.
+pub const DOCK_SPACING_MAX: u32 = 24;
 pub const MAX_MAGNIFIED_SIZE: u32 = 160;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -561,6 +570,17 @@ impl Config {
         }
     }
 
+    /// The dock's icon spacing and padding, logical pixels: the sliders when
+    /// set, otherwise the density preset.
+    #[must_use]
+    pub fn dock_spacing(&self) -> (f32, f32) {
+        let (gap, padding) = self.dock_density.spacing();
+        let set = |value: Option<u32>, preset: f32| {
+            value.map_or(preset, |value| value.min(DOCK_SPACING_MAX) as f32)
+        };
+        (set(self.icon_spacing, gap), set(self.dock_padding, padding))
+    }
+
     /// Either policy needs a reveal strip and leaves maximized windows the full work area.
     pub fn hides_automatically(&self) -> bool {
         self.auto_hide || self.smart_hide
@@ -573,6 +593,8 @@ impl Config {
         self.dock_edge_gap = self
             .dock_edge_gap
             .clamp(DOCK_EDGE_GAP_RANGE.0, DOCK_EDGE_GAP_RANGE.1);
+        self.icon_spacing = self.icon_spacing.map(|value| value.min(DOCK_SPACING_MAX));
+        self.dock_padding = self.dock_padding.map(|value| value.min(DOCK_SPACING_MAX));
         self.dock_monitor = self.dock_monitor.filter(|id| {
             !id.trim().is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)
         });
@@ -625,6 +647,8 @@ impl Default for Config {
             magnification: true,
             dock_position: DockPosition::Bottom,
             dock_density: DockDensity::Normal,
+            icon_spacing: None,
+            dock_padding: None,
             dock_auto_hide_speed: DockAutoHideSpeed::Fast,
             show_start: true,
             show_trash: true,
@@ -2008,6 +2032,20 @@ mod tests {
         assert_eq!(saved["menuBarAppearance"], "liquidGlass");
         assert_eq!(serde_json::from_value::<Config>(saved)?, old);
         Ok(())
+    }
+
+    #[test]
+    fn spacing_follows_the_density_until_a_slider_sets_it() {
+        let config = Config::default();
+        assert_eq!(config.dock_spacing(), (12.0, 9.0));
+        let compact: Config =
+            serde_json::from_str(r#"{"dockDensity":"compact"}"#).unwrap_or_default();
+        assert_eq!(compact.dock_spacing(), (8.0, 6.0));
+        let set: Config =
+            serde_json::from_str(r#"{"dockDensity":"compact","iconSpacing":17,"dockPadding":40}"#)
+                .unwrap_or_default();
+        assert_eq!(set.dock_spacing(), (17.0, 24.0));
+        assert_eq!(set.sanitized().dock_padding, Some(24));
     }
 
     #[test]

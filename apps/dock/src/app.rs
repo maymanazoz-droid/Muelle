@@ -45,7 +45,7 @@ use std::{
 };
 
 use anyhow::Result;
-use muelle_config::{Config, DockDensity};
+use muelle_config::Config;
 use muelle_core::{
     attention::Attention,
     frame::{DockEdge, Frame as DockFrame},
@@ -587,7 +587,8 @@ struct StageKey {
     auto_hide: bool,
     smart_hide: bool,
     icon_size: u32,
-    density: DockDensity,
+    /// Icon spacing and padding, logical pixels.
+    spacing: (f32, f32),
     max_scale: f32,
     indicators: bool,
     weather: bool,

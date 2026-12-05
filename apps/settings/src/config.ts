@@ -90,6 +90,10 @@ export interface Config {
   dockMonitor: string | null;
   dockEdgeGap: number;
   dockDensity: DockDensity;
+  /** Space between icons, logical pixels; unset follows dockDensity. */
+  iconSpacing?: number;
+  /** Space between the icons and the dock's edge, logical pixels; unset follows dockDensity. */
+  dockPadding?: number;
   dockAutoHideSpeed: DockAutoHideSpeed;
   showStart: boolean;
   showTrash: boolean;
@@ -174,6 +178,14 @@ export const SPOTLIGHT_HOTKEYS = ["Alt+Space", "Ctrl+Space", "Ctrl+Alt+Space", "
 
 export const ICON_SIZE = { min: 24, max: 96 } as const;
 export const DOCK_EDGE_GAP = { min: 0, max: 32 } as const;
+/** Icon spacing and dock padding, logical pixels (`DOCK_SPACING_MAX` in muelle-config). */
+export const DOCK_SPACING = { min: 0, max: 24 } as const;
+/** What each density preset sets the spacing and padding to (`DockDensity::spacing`). */
+export const DENSITY_SPACING: Record<DockDensity, readonly [number, number]> = {
+  compact: [8, 6],
+  normal: [12, 9],
+  spacious: [16, 12],
+};
 export const MAX_MAGNIFIED_SIZE = 160;
 
 export const loadConfig = () => invoke<Config>("get_config");

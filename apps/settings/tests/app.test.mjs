@@ -805,12 +805,15 @@ test("dock choices save only the selected preferences and preserve icon size", a
     view.fire(32);
     await settle();
     assert.deepEqual(view.calls, [{ showStart: false, pinExplorer: false, showTrash: false, showDownloads: false,
-      dockDensity: "compact", dockAutoHideSpeed: "fast" }]);
+      dockDensity: "compact", iconSpacing: 8, dockPadding: 6, dockAutoHideSpeed: "fast" }]);
     const controls = [...elements(view.body())];
     for (const label of [texts.en.showStart, texts.en.pinExplorer, texts.en.showTrash, texts.en.showDownloads]) {
       assert.equal(controls.find((node) => node.props.label === label && "checked" in node.props).props.checked, false);
     }
     assert.equal(controls.find((node) => node.props.label === texts.en.size && "value" in node.props).props.value, 64);
+    // The preset moved the spacing sliders to its values.
+    assert.equal(controls.find((node) => node.props.label === texts.en.iconSpacing && "value" in node.props).props.value, 8);
+    assert.equal(controls.find((node) => node.props.label === texts.en.dockPadding && "value" in node.props).props.value, 6);
     const html = renderToStaticMarkup(view.body());
     assert.ok(html.includes('checked="" value="compact"'));
     assert.ok(html.includes('checked="" value="fast"'));

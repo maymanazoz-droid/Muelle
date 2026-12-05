@@ -314,5 +314,7 @@
   "minimizeEffect": "Minimize windows using",
   "minimizeEffectHint": "Scale starts at once and shrinks the window's live picture into the dock.",
   "minimizeEffectGenie": "Genie effect",
-  "minimizeEffectScale": "Scale effect"
+  "minimizeEffectScale": "Scale effect",
+  "iconSpacing": "Icon spacing",
+  "dockPadding": "Dock padding"
 }

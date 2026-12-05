@@ -314,5 +314,7 @@
   "minimizeEffect": "تصغير النوافذ باستخدام",
   "minimizeEffectHint": "تأثير التحجيم يبدأ فوراً ويصغّر صورة النافذة الحية إلى الـ Dock.",
   "minimizeEffectGenie": "تأثير الجني",
-  "minimizeEffectScale": "تأثير التحجيم"
+  "minimizeEffectScale": "تأثير التحجيم",
+  "iconSpacing": "المسافة بين الأيقونات",
+  "dockPadding": "الهامش الداخلي للـ Dock"
 }
